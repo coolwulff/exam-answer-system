@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>管理端 · 期末答题系统</title>
+  <link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+  <div class="topbar">
+    <div class="topbar-inner">
+      <div class="brand"><div class="brand-mark">管</div><span>期末答题系统 · 管理端</span></div>
+      <div class="topbar-actions">
+        <a class="btn btn-sm" href="/">首页</a>
+        <span class="badge badge-on" id="admin-name" style="display:none">管理员</span>
+        <button class="btn btn-sm" id="logout-btn" style="display:none">退出登录</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 登录 -->
+  <div class="center-screen" id="login-screen">
+    <div class="card login-card">
+      <div style="text-align:center;margin-bottom:22px">
+        <div class="brand-mark" style="margin:0 auto 12px;width:52px;height:52px;font-size:26px">🛡️</div>
+        <h2 style="font-size:21px">管理员登录</h2>
+        <p class="muted small" style="margin-top:6px">初始账号 admin / admin，首次登录后请修改密码</p>
+      </div>
+      <div class="form-group">
+        <label class="field-label" for="admin-user">用户名</label>
+        <input type="text" id="admin-user" placeholder="用户名" autocomplete="username">
+      </div>
+      <div class="form-group">
+        <label class="field-label" for="admin-pass">密码</label>
+        <input type="password" id="admin-pass" placeholder="密码" autocomplete="current-password">
+      </div>
+      <div id="login-error" class="notice notice-error" style="display:none"></div>
+      <button class="btn btn-primary btn-lg btn-block" id="login-btn">进入管理端</button>
+    </div>
+  </div>
+
+  <!-- 主体 -->
+  <main class="wrap" id="main-screen" style="display:none">
+
+    <!-- 1 运维概览 -->
+    <section class="card">
+      <div class="card-head"><div class="step">1</div><h2>运维概览</h2>
+        <div class="hint"><button class="btn btn-sm" id="ov-refresh-btn">刷新</button></div></div>
+      <div class="stat-grid">
+        <div class="stat"><div class="label">名单学生总数</div><div class="value blue" id="ov-students">—</div></div>
+        <div class="stat"><div class="label">在读学生</div><div class="value green" id="ov-students-active">—</div></div>
+        <div class="stat"><div class="label">教师数</div><div class="value" id="ov-teachers">—</div></div>
+        <div class="stat"><div class="label">试卷数</div><div class="value" id="ov-papers">—</div></div>
+        <div class="stat"><div class="label">答卷数</div><div class="value" id="ov-submissions">—</div></div>
+        <div class="stat"><div class="label">进行中考试</div><div class="value amber" id="ov-pins">—</div></div>
+      </div>
+      <div class="kv-list" style="margin-top:18px">
+        <div class="kv"><span class="k">系统版本</span><span class="v" id="ov-version">—</span></div>
+        <div class="kv"><span class="k">当前学年</span><span class="v" id="ov-year">—</span></div>
+        <div class="kv"><span class="k">启动时长</span><span class="v" id="ov-uptime">—</span></div>
+        <div class="kv"><span class="k">启动时间</span><span class="v" id="ov-started">—</span></div>
+        <div class="kv"><span class="k">数据文件大小</span><span class="v" id="ov-store">—</span></div>
+        <div class="kv"><span class="k">名单文件大小</span><span class="v" id="ov-roster">—</span></div>
+        <div class="kv"><span class="k">数据目录</span><span class="v" id="ov-datadir">—</span></div>
+      </div>
+      <div style="margin-top:18px">
+        <div class="field-label">教师名单与任教班级</div>
+        <div class="table-scroll">
+          <table class="data">
+            <thead><tr><th>教师</th><th>任教班级</th></tr></thead>
+            <tbody id="ov-teacher-body"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2 学生名单 -->
+    <section class="card">
+      <div class="card-head"><div class="step">2</div><h2>学生名单</h2>
+        <span class="hint" id="roster-hint">共 0 人</span></div>
+      <div class="form-row" style="align-items:end">
+        <div class="form-group">
+          <label class="field-label" for="roster-q">搜索（姓名 / 学号）</label>
+          <input type="text" id="roster-q" placeholder="输入姓名或学号后回车">
+        </div>
+        <div class="form-group">
+          <label class="field-label" for="roster-class">按班级筛选</label>
+          <select id="roster-class"><option value="">全部班级</option></select>
+        </div>
+        <div class="form-group">
+          <label class="field-label" for="roster-grade">按年级筛选</label>
+          <select id="roster-grade">
+            <option value="">全部年级</option>
+            <option value="6">六年级</option>
+            <option value="7">七年级</option>
+            <option value="8">八年级</option>
+            <option value="9">九年级</option>
+          </select>
+        </div>
+        <div class="form-group" style="flex:0 0 auto">
+          <label class="field-label">&nbsp;</label>
+          <button class="btn" id="roster-search-btn">查询</button>
+        </div>
+      </div>
+      <div class="table-scroll">
+        <table class="data">
+          <thead><tr>
+            <th>学号</th><th>姓名</th><th>班级</th><th>年级</th><th>入学年份</th><th>状态</th><th>操作</th>
+          </tr></thead>
+          <tbody id="roster-body"></tbody>
+        </table>
+      </div>
+      <div class="pager">
+        <button class="btn btn-sm" id="roster-prev">上一页</button>
+        <button class="btn btn-sm" id="roster-next">下一页</button>
+        <span class="page-info" id="roster-page-info"></span>
+      </div>
+      <div style="margin-top:18px;border-top:1px dashed var(--border-strong);padding-top:14px">
+        <div class="field-label">新增学生（单个）</div>
+        <div class="form-row" style="align-items:end">
+          <div class="form-group">
+            <label class="field-label" for="add-class">班级</label>
+            <input type="text" id="add-class" list="class-options" placeholder="如：七年级(1)班">
+            <datalist id="class-options"></datalist>
+          </div>
+          <div class="form-group">
+            <label class="field-label" for="add-id">学号</label>
+            <input type="text" id="add-id" placeholder="学号" autocomplete="off">
+          </div>
+          <div class="form-group">
+            <label class="field-label" for="add-name">姓名</label>
+            <input type="text" id="add-name" placeholder="姓名" autocomplete="off">
+          </div>
+          <div class="form-group" style="flex:0 0 auto">
+            <label class="field-label">&nbsp;</label>
+            <button class="btn btn-primary" id="add-student-btn">新增学生</button>
+          </div>
+        </div>
+        <p class="muted small" style="margin:6px 0 0">新增/改名都按「班级 + 学号」定位学生；同一「班级 + 学号」再次提交会合并/更新为新的姓名。</p>
+      </div>
+    </section>
+
+    <!-- 3 导入 / 下载 -->
+    <section class="card">
+      <div class="card-head"><div class="step">3</div><h2>导入名单 / 下载名单</h2></div>
+      <div class="notice notice-info">
+        <b>合并导入</b>：按「班级 + 学号」新增或更新学生，已有学生只更新姓名，其余不动。<br>
+        <b>全量替换</b>：先清空现有全部名单再导入，名单中不在新文件里的学生都会被删除，请务必谨慎。
+      </div>
+      <div class="btn-row" style="margin-bottom:12px">
+        <label class="checkbox-line" style="cursor:pointer">
+          <input type="radio" name="import-mode" value="merge" checked> 合并导入（推荐）
+        </label>
+        <label class="checkbox-line" style="cursor:pointer">
+          <input type="radio" name="import-mode" value="replace"> 全量替换（危险）
+        </label>
+      </div>
+      <div class="import-grid">
+        <div>
+          <div class="field-label">方式一：选择 CSV 文件</div>
+          <div class="dropzone" id="csv-dropzone">
+            <div class="icon">📄</div>
+            <strong id="csv-file-name">点击选择 .csv 文件</strong>
+            <span>Excel 请先「另存为 → CSV UTF-8」</span>
+          </div>
+          <input type="file" id="csv-file" accept=".csv,text/csv">
+        </div>
+        <div>
+          <div class="field-label">方式二：直接粘贴文本</div>
+          <textarea id="csv-text" rows="7" placeholder="班级,姓名,学号&#10;七年级(1)班,张三,20240101&#10;七年级(1)班,李四,20240102"></textarea>
+        </div>
+      </div>
+      <div class="notice notice-warn" style="margin-top:12px;margin-bottom:0">
+        表头固定为：<b>班级,姓名,学号</b>（第一行为表头，导入时自动跳过）。Excel 请先另存为 CSV UTF-8；同时填了文件和文本时，优先使用文件。选择文件或粘贴其一即可。
+      </div>
+      <div class="btn-row" style="margin-top:14px">
+        <button class="btn btn-primary" id="import-btn">开始导入</button>
+        <button class="btn" id="export-btn">⬇ 下载名单（CSV）</button>
+      </div>
+      <div id="import-result" style="margin-top:12px"></div>
+    </section>
+
+    <!-- 4 年度升级 -->
+    <section class="card">
+      <div class="card-head"><div class="step">4</div><h2>年度升级</h2>
+        <span class="hint">当前学年：<b id="up-year">—</b></span></div>
+      <div class="notice notice-warn">
+        执行年度升级后：<b>全部在读学生升一个年级</b>（班级名称同步变更，如七年级(1)班 → 八年级(1)班）；
+        <b>九年级学生标记为已毕业并归档</b>（不再出现在默认名单中）。<b>执行后不可自动撤销</b>，请在学年末确认后再操作。
+      </div>
+      <button class="btn btn-danger" id="upgrade-btn">执行年度升级</button>
+      <div id="upgrade-result" style="margin-top:14px"></div>
+    </section>
+
+    <!-- 5 修改密码 -->
+    <section class="card">
+      <div class="card-head"><div class="step">5</div><h2>修改管理员密码</h2>
+        <span class="hint">修改成功后需重新登录</span></div>
+      <div class="form-row">
+        <div class="form-group">
+          <label class="field-label" for="pwd-old">旧密码</label>
+          <input type="password" id="pwd-old" autocomplete="current-password">
+        </div>
+        <div class="form-group">
+          <label class="field-label" for="pwd-new">新密码（至少 6 位）</label>
+          <input type="password" id="pwd-new" autocomplete="new-password">
+        </div>
+        <div class="form-group">
+          <label class="field-label" for="pwd-confirm">确认新密码</label>
+          <input type="password" id="pwd-confirm" autocomplete="new-password">
+        </div>
+      </div>
+      <button class="btn btn-primary" id="pwd-btn">修改密码</button>
+    </section>
+
+  </main>
+
+  <script src="/js/common.js"></script>
+  <script src="/js/admin.js"></script>
+</body>
+</html>

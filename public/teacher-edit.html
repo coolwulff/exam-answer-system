@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>试卷编辑 · 期末答题系统</title>
+  <link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+  <div class="topbar">
+    <div class="topbar-inner">
+      <div class="brand"><div class="brand-mark">答</div><span>试卷编辑与校对</span></div>
+      <div class="topbar-actions">
+        <a class="btn btn-sm" href="/teacher">返回教师端</a>
+        <span class="badge badge-on" id="teacher-name" style="display:none">教师</span>
+      </div>
+    </div>
+  </div>
+
+  <main class="wrap" id="main-screen" style="display:none">
+    <div class="notice notice-info">
+      本页专用于上传解析与校对题目。校对完成请「保存草稿」或「保存为试卷」，然后返回教师端发布。
+      <b>公共试卷库</b>：勾选年级后可把试卷存入公共库，全体老师共用，无需重复上传。
+    </div>
+
+    <!-- 上传试卷 -->
+    <section class="card">
+      <div class="card-head"><div class="step">1</div><h2>上传或粘贴试卷</h2>
+        <span class="hint">支持 .docx / .txt，也可以直接粘贴文字</span></div>
+
+      <div class="form-row">
+        <div class="form-group" style="flex:2">
+          <label class="field-label" for="exam-title">考试标题</label>
+          <input type="text" id="exam-title" value="期末考试答题" placeholder="例如：八年级信息科技期末测评">
+        </div>
+        <div class="form-group" style="flex:1;max-width:170px">
+          <label class="field-label" for="paper-grade">年级标签（公共库用）</label>
+          <select id="paper-grade">
+            <option value="">不指定</option>
+            <option value="六">六年级</option>
+            <option value="七">七年级</option>
+            <option value="八">八年级</option>
+            <option value="九">九年级</option>
+          </select>
+        </div>
+        <div class="form-group" style="flex:1;max-width:170px">
+          <label class="field-label" for="target-score">考试系统满分</label>
+          <input type="number" id="target-score" min="1" max="1000" step="0.5" value="100" placeholder="例如：70">
+        </div>
+      </div>
+      <div class="notice notice-info" style="margin-bottom:16px" id="draft-tip">
+        正在编辑：<b id="draft-name">未命名草稿</b>。解析或修改后点「保存草稿」暂存，或「保存为试卷」进入自己的试卷库。
+      </div>
+
+      <div class="dropzone" id="dropzone">
+        <div class="icon">📄</div>
+        <strong>点击这里选择 Word 文档，或把文件拖进来</strong>
+        <span>仅支持 .docx（新版 Word），旧版 .doc 请先另存为 .docx</span>
+      </div>
+      <input type="file" id="file-input" accept=".docx,.txt">
+
+      <div style="margin:16px 0 10px;font-size:13px;font-weight:700;color:#475569">或者粘贴题目文字：</div>
+      <textarea id="raw-text" rows="7" placeholder="1. 下列关于数据的说法正确的是（ ）。&#10;A. 数据就是数字&#10;B. 数据是对客观事物的记录&#10;答案：B"></textarea>
+
+      <div class="btn-row" style="margin-top:14px">
+        <button class="btn btn-primary" id="parse-btn">解析并预览题目</button>
+        <button class="btn" id="parse-ai-btn" style="display:none">AI 解析此卷</button>
+        <button class="btn" id="sample-btn">填入示例题目</button>
+        <span class="muted small" style="align-self:center">本地解析优先；识别不出来时自动用 AI 兜底，AI 结果仍需人工校对</span>
+      </div>
+    </section>
+
+    <!-- 题目预览 -->
+    <section class="card" id="questions-card" style="display:none">
+      <div class="card-head"><div class="step">2</div><h2>题目预览与校对</h2>
+        <span class="hint" id="question-summary"></span></div>
+      <div class="notice notice-warn">
+        请核对每个题目的<b>题型、正确答案和分值</b>，需要看图答题的题目可在每道题下方「添加图片」。客观题会自动判分；简答题可用 AI 批改或人工给分。
+      </div>
+      <p id="score-suggestion" class="muted small" role="status"></p>
+      <div id="question-list"></div>
+      <div class="btn-row" style="margin-top:16px">
+        <button class="btn btn-primary" id="save-draft-btn">保存草稿</button>
+        <button class="btn" id="save-paper-btn">保存为试卷…</button>
+        <button class="btn" id="save-shared-btn">存入公共试卷库…</button>
+        <button class="btn btn-success" id="save-changes-btn" style="display:none">保存修改到当前试卷</button>
+        <button class="btn" id="reparse-btn">重新解析</button>
+      </div>
+    </section>
+  </main>
+
+  <div class="center-screen" id="login-hint" style="display:none">
+    <div class="card login-card">
+      <h2 style="font-size:19px">请先登录教师端</h2>
+      <p class="muted small" style="margin:10px 0 16px">本页需要教师登录态。请打开教师端主页登录后，再回到本页（或从主页重新进入）。</p>
+      <a class="btn btn-primary btn-block" href="/teacher">前往教师端登录</a>
+    </div>
+  </div>
+
+  <script src="/js/common.js"></script>
+  <script src="/js/teacher-edit.js"></script>
+</body>
+</html>

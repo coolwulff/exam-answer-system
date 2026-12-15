@@ -1,0 +1,22 @@
+# 运行时数据（含教师口令、学生名单、答卷成绩）——绝不入库
+data/
+*.v1.backup.json
+store.broken-*.json
+
+# 自带 Node 运行时（84MB 二进制，部署时单独拷贝）
+node/
+
+# 分发包与素材（体积大，含学生相关素材）
+分发版/
+试卷/
+
+# 系统与编辑器
+.DS_Store
+Thumbs.db
+*.tmp
+*.log
+.idea/
+.vscode/
+
+# 教师口令清单（敏感）
+教师口令.txt

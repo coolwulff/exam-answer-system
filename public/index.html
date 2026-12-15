@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>期末答题系统 · 局域网离线版</title>
+  <link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+  <div class="topbar">
+    <div class="topbar-inner">
+      <div class="brand"><div class="brand-mark">答</div><span>期末答题系统</span></div>
+      <span class="topbar-sub">本机服务器运行中 · 学生机无需外网</span>
+    </div>
+  </div>
+
+  <main class="wrap">
+    <div class="hero">
+      <h1>选择你的入口</h1>
+      <p>教师把试卷保存进自己的试卷库，点「发布」生成 4 位 PIN；学生在同一局域网内输入 PIN 答题，提交后成绩实时汇总到对应教师端。</p>
+    </div>
+
+    <div class="role-grid">
+      <a class="role-card" href="/teacher">
+        <div class="emoji">🧑‍🏫</div>
+        <h2>教师端</h2>
+        <p>试卷库保存 / 修改试卷 · 发布生成 PIN · 查看学生答卷 · AI / 人工批改主观题 · 导出成绩</p>
+        <p style="margin-top:18px"><span class="badge badge-on">需要口令登录</span></p>
+      </a>
+      <a class="role-card" href="/student">
+        <div class="emoji">🧑‍🎓</div>
+        <h2>学生端</h2>
+        <p>输入 PIN 和学号 · 自动带出班级姓名 · 作答并提交</p>
+        <p style="margin-top:18px"><span class="badge badge-single">需要考试 PIN</span></p>
+      </a>
+    </div>
+
+    <div class="card" style="margin-top:26px">
+      <div class="card-head"><div class="step">i</div><h2>学生机请访问这个地址</h2></div>
+      <div id="urls" class="muted">正在读取本机局域网地址…</div>
+      <div class="notice notice-info" style="margin-top:14px;margin-bottom:0">
+        学生电脑只要和教师机连在同一个局域网 / 同一个交换机，用浏览器打开上面的地址即可，不需要连接互联网。
+        如果打不开，请检查教师机的防火墙是否放行端口 <b id="port">9000</b>。
+      </div>
+    </div>
+  </main>
+
+  <script src="/js/common.js"></script>
+  <script>
+    App.api('/api/info', { token: false }).then(function (d) {
+      document.getElementById('port').textContent = d.port;
+      var html = '<div class="url-box">http://localhost:' + d.port + '/student　（教师机本机测试）</div>';
+      (d.lan || []).forEach(function (a) {
+        html += '<div class="url-box" style="margin-top:8px">http://' + App.esc(a.address) + ':' + d.port + '/student　'
+          + '<span style="color:#94a3b8">' + App.esc(a.name) + '</span></div>';
+      });
+      document.getElementById('urls').innerHTML = html;
+    }).catch(function (e) { document.getElementById('urls').textContent = '读取失败：' + e.message; });
+  </script>
+</body>
+</html>

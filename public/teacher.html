@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>教师端 · 期末答题系统</title>
+  <link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+  <div class="topbar">
+    <div class="topbar-inner">
+      <div class="brand"><div class="brand-mark">答</div><span>期末答题系统 · 教师端</span></div>
+      <div class="topbar-actions">
+        <a class="btn btn-sm" href="/">首页</a>
+        <a class="btn btn-sm" href="/student" target="_blank">学生端预览</a>
+        <span class="badge badge-on" id="teacher-name" style="display:none">教师</span>
+        <button class="btn btn-sm" id="logout-btn" style="display:none">退出登录</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 登录 -->
+  <div class="center-screen" id="login-screen">
+    <div class="card login-card">
+      <div style="text-align:center;margin-bottom:22px">
+        <div class="brand-mark" style="margin:0 auto 12px;width:52px;height:52px;font-size:26px">🔒</div>
+        <h2 style="font-size:21px">教师端登录</h2>
+        <p class="muted small" style="margin-top:6px">口令在启动服务器的黑色命令行窗口里显示</p>
+      </div>
+      <div class="form-group">
+        <label class="field-label" for="code-input">教师端口令（6 位数字）</label>
+        <input type="password" id="code-input" inputmode="numeric" maxlength="12" placeholder="请输入口令" autocomplete="off">
+      </div>
+      <div id="login-error" class="notice notice-error" style="display:none"></div>
+      <button class="btn btn-primary btn-lg btn-block" id="login-btn">进入教师端</button>
+    </div>
+  </div>
+
+  <!-- 主体 -->
+  <main class="wrap" id="main-screen" style="display:none">
+    <div class="notice notice-info" id="status-notice">正在加载考试状态…</div>
+
+    <!-- 0 教师与班级 -->
+    <section class="card">
+      <div class="card-head"><div class="step">0</div><h2>我的任教班级</h2>
+        <span class="hint" id="class-hint">先勾选你教的班级，学生端才会出现这些班级</span></div>
+      <div class="notice notice-info" style="margin-bottom:14px">
+        当前登录：<b id="whoami">—</b>。试卷、答卷、PIN 都<b>只属于你自己</b>：换一台电脑用同一口令登录看到的内容完全一样；其他老师看不到你的试卷和成绩。
+        发布试卷生成 PIN 后，学生端只能选择<b>你勾选的</b>班级。
+      </div>
+      <div class="form-group">
+        <label class="field-label">勾选你任教的班级（可多选）</label>
+        <div id="class-checkboxes" class="class-grid"><span class="muted">加载中…</span></div>
+      </div>
+      <div class="btn-row" style="margin-top:14px;align-items:flex-end">
+        <div class="form-group" style="margin:0;flex:1;max-width:320px">
+          <label class="field-label">新增班级（如：七年级(9)班）</label>
+          <input type="text" id="new-class" placeholder="输入班级名称后点添加">
+        </div>
+        <button class="btn" id="add-class-btn">添加班级</button>
+        <button class="btn btn-primary" id="save-classes-btn">保存我的任教班级</button>
+      </div>
+      <details style="margin-top:16px">
+        <summary class="small" style="cursor:pointer;color:var(--primary);font-weight:700">查看 8 位教师登录口令（请勿对学生展示）</summary>
+        <div id="teacher-codes" class="small muted" style="margin-top:10px;line-height:1.9">加载中…</div>
+      </details>
+    </section>
+
+    <!-- 1 试卷库（个人 + 公共） -->
+    <section class="card">
+      <div class="card-head"><div class="step">1</div><h2>试卷库</h2>
+        <span class="hint">「上传 / 解析试卷」在新页面进行；保存后的试卷在这里发布</span></div>
+
+      <!-- 我的试卷 -->
+      <div class="small" style="font-weight:700;color:#475569;margin-bottom:8px">我的试卷（仅自己可见，可编辑）</div>
+      <div id="papers-list"><span class="muted">加载中…</span></div>
+      <div class="btn-row" style="margin:12px 0 4px">
+        <a class="btn btn-primary" href="/teacher/edit" target="_blank">＋ 上传 / 解析试卷（新页面）</a>
+        <a class="btn" href="/teacher/edit?new=1" target="_blank" rel="noopener">新建空白试卷</a>
+        <span class="muted small" style="align-self:center">点「编辑」在新页面载入修改；点「发布」生成 4 位 PIN</span>
+      </div>
+
+      <!-- 公共试卷库 -->
+      <div style="margin-top:20px;padding-top:16px;border-top:1px dashed var(--border)">
+        <div class="btn-row" style="margin-bottom:8px;align-items:flex-end">
+          <div class="small" style="font-weight:700;color:#475569">公共试卷库（全体老师共用，无需重复上传）</div>
+          <label class="field-label" for="shared-grade-filter" style="margin:0;margin-left:12px">按年级</label>
+          <select id="shared-grade-filter" style="width:auto;padding:5px 9px;font-size:13px">
+            <option value="__all__">全部年级</option>
+          </select>
+          <button class="btn btn-sm" id="shared-refresh-btn">刷新</button>
+        </div>
+        <div id="shared-papers-list"><span class="muted">加载中…</span></div>
+        <div class="muted small" style="margin-top:8px">
+          上传试卷时在编辑页选好年级并点「存入公共试卷库」，所有老师即可在这里直接发布或复制一份到自己名下修改。公共卷由上传者维护，复制后的副本归自己所有。
+        </div>
+      </div>
+    </section>
+
+    <!-- 2 考试控制（PIN） -->
+    <section class="card">
+      <div class="card-head"><div class="step">2</div><h2>考试控制</h2>
+        <span class="hint" id="publish-status"></span></div>
+      <div id="pin-empty" class="notice notice-info" style="margin:0">
+        还没有正在进行的考试。在上方「试卷库」点「发布」，系统会生成一个 4 位 PIN，
+        学生打开学生端输入 PIN 才能答题。
+      </div>
+      <div id="pin-live" style="display:none">
+        <div class="pin-live-box">
+          <div>
+            <div class="muted small">考试 PIN 码（学生端输入这 4 位数字）</div>
+            <div class="pin-code" id="pin-code">0000</div>
+          </div>
+          <div class="pin-meta">
+            <div>考试：<b id="pin-paper">—</b></div>
+            <div class="small muted">发布于 <span id="pin-time">—</span> · <span id="pin-count">0</span> 道题 · 满分 <span id="pin-full">0</span> 分</div>
+            <div class="small muted">学生端地址：<span id="pin-url">—</span></div>
+          </div>
+          <div class="btn-row" style="flex-direction:column;align-items:stretch;gap:8px">
+            <button class="btn btn-primary" id="copy-pin-btn">📋 一键复制 PIN</button>
+            <button class="btn btn-danger" id="stop-pin-btn">停止答题 / 作废 PIN</button>
+          </div>
+        </div>
+        <div class="notice notice-warn" style="margin:14px 0 0">
+          「停止答题」后 PIN 立即失效，学生无法再进入或提交；已提交的答卷保留。重新发布同一份或其他试卷都会产生<b>新的 PIN</b>（同一时刻每位教师只有一个有效 PIN）。
+        </div>
+      </div>
+    </section>
+
+    <!-- 3 AI 批改设置 -->
+    <section class="card">
+      <div class="card-head"><div class="step">3</div><h2>AI 批改设置</h2>
+        <span class="hint" id="ai-status"></span></div>
+      <details>
+        <summary class="small" style="cursor:pointer;color:var(--primary);font-weight:700">展开设置（兼容 OpenAI Chat Completions 格式，可选）</summary>
+        <div class="notice notice-warn" style="margin:12px 0">
+          启用后，学生答卷里的<b>简答题内容会发送给你填写的 AI 服务商</b>用于评分；试卷解析失败时也会用它兜底。机房断外网不影响：AI 只在教师电脑调用，学生端照常答题。未配置时简答题照旧人工给分。
+        </div>
+        <div class="form-row">
+          <div class="form-group" style="flex:2">
+            <label class="field-label">接口地址 baseURL</label>
+            <input type="text" id="ai-baseurl" placeholder="例如：https://api.openai.com/v1 或中转地址">
+          </div>
+          <div class="form-group" style="flex:1">
+            <label class="field-label">模型 model</label>
+            <input type="text" id="ai-model" placeholder="例如：gpt-4o-mini">
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group" style="flex:2">
+            <label class="field-label">API Key <span class="muted small" id="ai-key-hint"></span></label>
+            <input type="password" id="ai-key" placeholder="已配置时留空表示不修改" autocomplete="new-password">
+          </div>
+          <div class="form-group" style="flex:0">
+            <label class="field-label">&nbsp;</label>
+            <button class="btn btn-primary" id="ai-save-btn">保存 AI 设置</button>
+          </div>
+        </div>
+        <div class="small muted">Key 只保存在服务器 data\config.json，不会下发到浏览器或学生端；日志不打印 Key。</div>
+      </details>
+    </section>
+
+    <!-- 4 统计 -->
+    <section class="card">
+      <div class="card-head"><div class="step">4</div><h2>成绩概览</h2>
+        <span class="hint" id="stat-time"></span></div>
+      <div class="stat-grid">
+        <div class="stat"><div class="label">已提交人数</div><div class="value blue" id="stat-count">0</div></div>
+        <div class="stat"><div class="label">平均分</div><div class="value green" id="stat-avg">—</div></div>
+        <div class="stat"><div class="label">最高分</div><div class="value" id="stat-max">—</div></div>
+        <div class="stat"><div class="label">最低分</div><div class="value" id="stat-min">—</div></div>
+        <div class="stat"><div class="label">待人工批改</div><div class="value amber" id="stat-manual">0</div></div>
+      </div>
+    </section>
+
+    <!-- 5 明细 -->
+    <section class="card">
+      <div class="card-head"><div class="step">5</div><h2>学生答题记录</h2>
+        <div class="hint btn-row">
+          <label class="field-label" for="class-filter" style="margin:0">按班级</label>
+          <select id="class-filter" style="width:auto;padding:5px 9px;font-size:13px"><option value="__all__">全部任教班级</option></select>
+          <label class="field-label" for="session-filter" style="margin:0;margin-left:8px">按场次</label>
+          <select id="session-filter" style="width:auto;padding:5px 9px;font-size:13px"><option value="__all__">全部场次</option></select>
+          <button class="btn btn-sm" id="refresh-btn">刷新</button>
+          <button class="btn btn-sm" id="export-btn">导出 CSV</button>
+          <button class="btn btn-sm" id="ai-grade-all-btn">AI 批改全部待批</button>
+          <button class="btn btn-sm btn-danger" id="delete-class-btn">删除所选班级记录</button>
+          <button class="btn btn-sm btn-danger" id="clear-btn">删除我的全部记录</button>
+        </div>
+      </div>
+      <div class="notice notice-warn" style="margin-bottom:14px">
+        记录按 PIN 场次归属：学生只有在 PIN 有效期内提交的答卷才算这一场。主观题可点「查看 / 评分」人工给分，或点「AI 批改此卷」让 AI 先打分（教师改分优先级高于 AI）。删除记录后该生本场可重新答题；删除前请先导出 CSV。
+      </div>
+      <div class="table-scroll">
+        <table class="data">
+          <thead><tr>
+            <th>班级</th><th>学号</th><th>姓名</th><th>座位</th><th>场次</th><th>提交时间</th><th>用时</th><th>得分</th><th>状态</th><th>操作</th>
+          </tr></thead>
+          <tbody id="result-body"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <!-- 答卷详情 -->
+  <div class="modal-mask" id="detail-mask">
+    <div class="modal">
+      <div class="modal-head">
+        <h3 id="detail-title">学生答卷</h3>
+        <button class="modal-close" id="detail-close">&times;</button>
+      </div>
+      <div class="modal-body" id="detail-body"></div>
+      <div class="modal-foot">
+        <span class="muted small" id="detail-ai-tip" style="margin-right:auto"></span>
+        <button class="btn" id="ai-grade-btn">AI 批改此卷</button>
+        <button class="btn" id="detail-cancel">关闭</button>
+        <button class="btn btn-primary" id="detail-save">保存评分</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/js/common.js"></script>
+  <script src="/js/teacher.js"></script>
+</body>
+</html>
