@@ -917,8 +917,10 @@ function parseAiQuestions(content, sourceText) {
     }
     // AI 只识别题目内容，分值由本地规则从原文按题号匹配，忽略 AI 返回的 points。
     const no = Number(item.no) || out.length + 1;
-    const matches = sourceQuestions.filter(q => q.no === no && q.type === type);
-    const points = matches.length === 1 ? matches[0].points : null;
+    const sameNo = sourceQuestions.filter(q => q.no === no);
+    const sameType = sameNo.filter(q => q.type === type);
+    const selected = sameType.length ? sameType : sameNo;
+    const points = selected.length === 1 ? selected[0].points : null;
     out.push({
       id: 'q' + (out.length + 1) + '_' + out.length,
       no: Number(item.no) || out.length + 1,

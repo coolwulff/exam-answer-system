@@ -843,8 +843,8 @@ async function main() {
   const marked = await parseText('一、单选题（每题1.5分）\n1. 甲（A）\nA. 甲\nB. 乙\n2. 乙（B）\nA. 甲\nB. 乙\n二、简答题\n1. 描述流程（16分）\n（1）分析输入\n（2）分析输出');
   t('原卷分值：每题1.5分保留小数，大题16分保留', marked.data.questions[0].points === 1.5 && marked.data.questions[1].points === 1.5 && marked.data.questions[2].points === 16);
   t('原卷分值：16分大题的未标分小题留空，不擅自均分8+8', marked.data.questions[2].parts.every(p => p.points === null));
-  const minutes = await parseText('1. 设备工作30分钟，请简述过程');
-  t('原卷未标分：不默认5分，30分钟不当作30分', minutes.data.questions[0].points === null);
+  const minutes = await parseText('1. 设备工作30分钟，请简述过程\n一、单选题（建议每题2分钟）\n2. 选择正确项\nA. 甲\nB. 乙\n3. 填写____和____（每空2分钟）\n4. 写出两点（2分），说明用途（3分）');
+  t('原卷分值：分钟不当分值、同行多个分值求和', minutes.data.questions[0].points === null && minutes.data.questions[1].points === null && minutes.data.questions[2].points === null && minutes.data.questions[3].points === 5);
   const zero = await parseText('1. 线下制作（0分）');
   t('原卷标注0分：保留0分', zero.data.questions[0].points === 0);
   const removed = await api(BASE, '/api/teacher/suggest-points', { method: 'POST', token: T1, json: { questions: marked.data.questions } });
