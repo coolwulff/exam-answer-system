@@ -104,19 +104,23 @@
       resetRosterFlow();
       if (state.savedProfile && state.savedProfile.studentId) {
         $('lookup-id').value = String(state.savedProfile.studentId);
-        lookupRoster(true); // 静默查询，自动带出姓名与班级
+        if (state.savedProfile.className && state.classes.includes(state.savedProfile.className)) {
+          $('roster-class').value = state.savedProfile.className;
+          state.rosterPickedClass = state.savedProfile.className;
+        }
+        if ($('roster-class').value) lookupRoster(true);
       }
     } else {
       $('roster-flow').style.display = 'none';
       $('plain-flow').style.display = 'block';
       $('stu-class').innerHTML = classOptions(state.classes, '请选择班级');
+      if (state.classes.length === 1) $('stu-class').value = state.classes[0];
       if (state.savedProfile) {
         if (state.savedProfile.className && state.classes.includes(state.savedProfile.className)) {
           $('stu-class').value = state.savedProfile.className;
         }
         $('stu-name').value = state.savedProfile.name || '';
         $('stu-id').value = state.savedProfile.studentId || '';
-        $('plain-seat').value = state.savedProfile.seat || '';
       }
       $('class-warning').style.display = state.classes.length ? 'none' : 'block';
       $('enter-plain-btn').disabled = state.classes.length === 0;
@@ -125,14 +129,19 @@
   }
 
   function resetRosterFlow() {
-    $('roster-class-row').style.display = 'none';
-    $('roster-class').innerHTML = '';
+    state.roster = null;
+    state.rosterPickedClass = '';
+    $('roster-class').innerHTML = classOptions(state.classes, '请选择班级');
+    if (state.classes.length === 1) {
+      $('roster-class').value = state.classes[0];
+      state.rosterPickedClass = state.classes[0];
+    }
     $('roster-error').style.display = 'none';
     $('roster-confirm').style.display = 'none';
     $('enter-btn').disabled = true;
-    $('stu-seat').value = (state.savedProfile && state.savedProfile.seat) || '';
     $('manual-box').removeAttribute('open');
     $('manual-class').innerHTML = classOptions(state.classes, '请选择班级');
+    if (state.classes.length === 1) $('manual-class').value = state.classes[0];
     const manual = state.savedProfile && state.savedProfile.manual;
     $('manual-name').value = manual ? (state.savedProfile.name || '') : '';
     $('manual-id').value = manual ? (state.savedProfile.studentId || '') : '';
@@ -143,12 +152,23 @@
     $('manual-enter-btn').disabled = !state.classes.length;
   }
 
+  function clearConfirmedRoster() {
+    state.roster = null;
+    $('roster-confirm').style.display = 'none';
+    $('roster-error').style.display = 'none';
+    $('enter-btn').disabled = true;
+  }
+
   $('lookup-btn').addEventListener('click', () => lookupRoster(false));
   $('lookup-id').addEventListener('keydown', (e) => { if (e.key === 'Enter') lookupRoster(false); });
   $('lookup-id').addEventListener('input', () => {
     // 只保留数字；前导零由服务器按「去前导零比较」处理
     $('lookup-id').value = $('lookup-id').value.replace(/\D/g, '');
-    $('roster-error').style.display = 'none';
+    clearConfirmedRoster();
+  });
+  $('roster-class').addEventListener('change', () => {
+    state.rosterPickedClass = $('roster-class').value;
+    clearConfirmedRoster();
   });
 
   function showRosterError(msg) {
@@ -159,8 +179,14 @@
   async function lookupRoster(silent) {
     const raw = $('lookup-id').value.replace(/\D/g, '');
     $('lookup-id').value = raw;
+    const pickedClass = $('roster-class').value;
+    state.rosterPickedClass = pickedClass;
     if (!raw) {
-      if (!silent) showRosterError('请先输入学号再查询');
+      if (!silent) showRosterError('请先输入学号');
+      return;
+    }
+    if (!pickedClass) {
+      if (!silent) showRosterError('请选择班级后再点击查询');
       return;
     }
     const btn = $('lookup-btn');
@@ -168,63 +194,44 @@
     const oldLabel = btn.textContent;
     btn.textContent = '查询中…';
     try {
-      const body = { pin: state.pin, studentId: raw };
-      if (state.rosterPickedClass) body.className = state.rosterPickedClass;
+      const body = { pin: state.pin, studentId: raw, className: pickedClass };
       const d = await App.api('/api/student/lookup', { method: 'POST', body, token: false });
-      if (d && d.needClass) {
-        // 同一学号出现在多个班级：出现班级下拉消歧后再查询
-        state.roster = null;
-        $('roster-confirm').style.display = 'none';
-        $('roster-error').style.display = 'none';
-        $('enter-btn').disabled = true;
-        const classes = d.classes || [];
-        $('roster-class').innerHTML = classOptions(classes, '请选择班级');
-        $('roster-class-row').style.display = 'block';
-        if (classes.length === 1) {
-          state.rosterPickedClass = classes[0];
-          $('roster-class').value = classes[0];
-          lookupRoster(silent); // 只有一个班级时自动带出
-          return;
-        }
-        if (!silent) App.toast('你的学号出现在多个班级，请先选择班级再查询');
-        return;
-      }
-      state.roster = { name: d.name || '', className: d.className || '' };
+      state.roster = { name: d.name || '', className: d.className || pickedClass };
       $('roster-error').style.display = 'none';
-      $('roster-class-row').style.display = 'none';
+      $('manual-box').removeAttribute('open');
       $('roster-confirm').innerHTML = '名单核对通过：<b>' + App.esc(state.roster.name) + '</b> · <b>' +
         App.esc(state.roster.className) + '</b>' +
-        ' <span class="small muted">（信息来自学校名单，不能修改）</span>';
+        ' <span class="small muted">（信息正确请直接点下方「进入答题」）</span>';
       $('roster-confirm').style.display = 'block';
       $('enter-btn').disabled = false;
       if (silent) $('enter-btn').focus();
     } catch (e) {
       state.roster = null;
       $('roster-confirm').style.display = 'none';
-      $('roster-class-row').style.display = 'none';
       $('enter-btn').disabled = true;
-      showRosterError(e.message +
-        (e.status === 404 ? ' 可展开下方「名单里没有？手动填写信息」入口。' : ''));
+      if (e.status === 404) {
+        // 查不到名单时，自动展开手动填写并预填刚才的班级与学号，学生只需补姓名即可
+        if (state.classes.includes(pickedClass)) $('manual-class').value = pickedClass;
+        $('manual-id').value = raw;
+        $('manual-box').setAttribute('open', 'open');
+        showRosterError('该班级名单中未查到此学号，已在下方为你展开手动填写，请补填姓名后进入。');
+        if (!silent) $('manual-name').focus();
+      } else {
+        showRosterError(e.message);
+      }
     } finally {
       btn.disabled = false;
       btn.textContent = oldLabel;
     }
   }
 
-  // 学号在多个班级时，选完班级立即重新查询
-  $('roster-class').addEventListener('change', () => {
-    state.rosterPickedClass = $('roster-class').value;
-    if (state.rosterPickedClass) lookupRoster(false);
-  });
-
   /* -------- 三种进入方式 -------- */
   function enterRoster() {
-    if (!state.roster) { App.toast('请先输入学号查询名单，核对姓名班级'); return; }
+    if (!state.roster) { App.toast('请先输入学号、选择班级并点击查询'); return; }
     enterExam({
       studentId: $('lookup-id').value.replace(/\D/g, ''),
       name: state.roster.name,
       className: state.roster.className,
-      seat: $('stu-seat').value.trim(),
       manual: false
     });
   }
@@ -237,7 +244,7 @@
     if (!className) return App.toast('请选择班级');
     if (!name) return App.toast('请填写姓名');
     if (!id) return App.toast('请填写学号');
-    enterExam({ studentId: id, name, className, seat: $('stu-seat').value.trim(), manual: true });
+    enterExam({ studentId: id, name, className, manual: true });
   }
 
   function enterPlain() {
@@ -247,16 +254,15 @@
     if (!className) return App.toast('请选择班级');
     if (!name) return App.toast('请填写姓名');
     if (!id) return App.toast('请填写学号');
-    enterExam({ studentId: id, name, className, seat: $('plain-seat').value.trim(), manual: true });
+    enterExam({ studentId: id, name, className, manual: true });
   }
 
   $('enter-btn').addEventListener('click', enterRoster);
-  $('stu-seat').addEventListener('keydown', (e) => { if (e.key === 'Enter') enterRoster(); });
   $('manual-enter-btn').addEventListener('click', enterManual);
   ['manual-class', 'manual-name', 'manual-id'].forEach((id) =>
     $(id).addEventListener('keydown', (e) => { if (e.key === 'Enter') enterManual(); }));
   $('enter-plain-btn').addEventListener('click', enterPlain);
-  ['stu-class', 'stu-name', 'stu-id', 'plain-seat'].forEach((id) =>
+  ['stu-class', 'stu-name', 'stu-id'].forEach((id) =>
     $(id).addEventListener('keydown', (e) => { if (e.key === 'Enter') enterPlain(); }));
 
   async function enterExam(profile) {
@@ -343,7 +349,7 @@
 
     $('exam-title').textContent = state.exam.title || '期末考试答题';
     $('exam-meta').textContent = (state.exam.questions || []).length + ' 道题 · 满分 ' +
-      (state.exam.questions || []).reduce((a, q) => a + (Number(q.points) || 0), 0) + ' 分';
+      answerQuestions().reduce((a, q) => a + (Number(q.points) || 0), 0) + ' 分';
     $('who').textContent = state.profile.className + ' ' + state.profile.name + '（学号 ' + state.profile.studentId + '）';
     renderQuestions();
     show('exam-view');
@@ -365,9 +371,11 @@
     return v !== undefined && v !== null && String(v).trim() !== '';
   }
 
-  function renderQuestions() {
-    const qs = state.exam.questions || [];
-    $('question-list').innerHTML = qs.map((q, i) => {
+  function answerQuestions() {
+    return (state.exam.questions || []).flatMap(q => q.parts && q.parts.length ? q.parts : [q]);
+  }
+
+  function renderAnswerItem(q) {
       let body = '';
       if (q.type === 'single' || q.type === 'multiple' || q.type === 'judge') {
         const multi = q.type === 'multiple';
@@ -384,22 +392,37 @@
       } else if (q.type === 'fill') {
         body = '<input type="text" class="answer-input" data-answer="' + App.esc(q.id) + '" ' +
           'placeholder="请填写答案，多个空用分号 ; 隔开" value="' + App.esc(state.answers[q.id] || '') + '">';
+      } else if (q.offlineWork) {
+        body = '<div class="notice notice-info" style="margin-top:8px;margin-bottom:8px">本题为上机实操题，请按题目要求完成作品并保存提交；下方可留空或填写补充说明。</div>' +
+          '<textarea class="answer-input" rows="3" data-answer="' + App.esc(q.id) + '" ' +
+          'placeholder="上机实操题可留空，也可在此填写补充说明…">' + App.esc(state.answers[q.id] || '') + '</textarea>';
       } else {
         body = '<textarea class="answer-input" rows="5" data-answer="' + App.esc(q.id) + '" ' +
-          'placeholder="请在这里作答…">' + App.esc(state.answers[q.id] || '') + '</textarea>';
+          'placeholder="请在这里作答（如有多道小问，请标明小题号作答）…">' + App.esc(state.answers[q.id] || '') + '</textarea>';
       }
-      return '<div class="card question-card" data-qid="' + App.esc(q.id) + '">' +
+      return '<div class="question-answer-item" data-qid="' + App.esc(q.id) + '">' +
+        App.renderQuestionContent(q) + body + '</div>';
+  }
+
+  function renderQuestions() {
+    const qs = state.exam.questions || [];
+    $('question-list').innerHTML = qs.map((q, i) => {
+      const hasParts = Array.isArray(q.parts) && q.parts.length > 0;
+      const points = hasParts ? q.parts.reduce((sum, part) => sum + (Number(part.points) || 0), 0) : q.points;
+      const secHeader = q.sectionTitle && (!qs[i - 1] || qs[i - 1].sectionTitle !== q.sectionTitle)
+        ? '<div class="section-banner" style="margin:18px 0 8px;font-weight:700;font-size:15px;color:var(--primary)">' + App.esc(q.sectionTitle) + '</div>'
+        : '';
+      return secHeader + '<div class="card question-card">' +
         '<div class="card-head" style="margin-bottom:0;padding-bottom:12px">' +
           '<span class="q-no">第 ' + (i + 1) + ' 题</span>' +
-          App.typeBadge(q.type, q.typeLabel) +
-          '<span class="muted small" style="margin-left:auto">' + q.points + ' 分</span>' +
+          (hasParts ? '<span class="badge badge-short">复合题 · ' + q.parts.length + ' 小问</span>' : App.typeBadge(q.type, q.typeLabel)) +
+          '<span class="muted small" style="margin-left:auto">' + App.esc(points) + ' 分</span>' +
         '</div>' +
-        '<div class="stem">' + App.esc(q.stem).replace(/\n/g, '<br>') + '</div>' +
-        (q.images || []).map((im) =>
-          '<div class="q-image"><img src="' + App.esc(im.dataUrl) + '" alt="' + App.esc(im.name || '题目图片') + '" loading="lazy">' +
-          (im.name ? '<div class="muted small">图：' + App.esc(im.name) + '</div>' : '') + '</div>').join('') +
-        body +
-      '</div>';
+        (hasParts ? App.renderQuestionContent(q) + q.parts.map((part, j) =>
+          '<div class="question-part"><div class="q-editor-head"><span class="q-no">子问 ' + App.esc(part.no || j + 1) + '</span>' +
+          App.typeBadge(part.type, part.typeLabel) + '<span class="muted small">' + App.esc(part.points) + ' 分</span></div>' +
+          renderAnswerItem(part) + '</div>').join('') : renderAnswerItem(q)) +
+        '</div>';
     }).join('') || '<div class="empty">当前试卷还没有题目</div>';
 
     // 事件绑定
@@ -431,7 +454,7 @@
 
   function onTextChange(e) {
     const el = e.target;
-    state.answers[el.getAttribute('data-answer')] = el.value;
+    state.answers[el.closest('[data-qid]').getAttribute('data-qid')] = el.value;
     persistAnswers();
     updateProgress();
   }
@@ -440,19 +463,23 @@
     localStorage.setItem(keyFor('exam_answers'), JSON.stringify(state.answers));
   }
 
+  function requiredQuestions() {
+    return answerQuestions().filter((q) => !q.offlineWork);
+  }
+
   function updateProgress() {
-    const qs = state.exam.questions || [];
+    const qs = requiredQuestions();
     const done = qs.filter((q) => isAnswered(state.answers[q.id])).length;
     $('progress-text').textContent = done + ' / ' + qs.length;
-    $('progress-bar').style.width = (qs.length ? (done / qs.length * 100) : 0) + '%';
+    $('progress-bar').style.width = (qs.length ? (done / qs.length * 100) : 100) + '%';
     $('submit-tip').textContent = done === qs.length
-      ? '全部题目已作答，提交后教师端会立即收到你的答卷。'
+      ? '线上必答题目已全部作答，提交后教师端会立即收到你的答卷。'
       : '还有 ' + (qs.length - done) + ' 题未作答，未作答的题按 0 分计。';
   }
 
   /* -------- 提交 -------- */
   $('submit-btn').addEventListener('click', async () => {
-    const qs = state.exam.questions || [];
+    const qs = requiredQuestions();
     const unanswered = qs.filter((q) => !isAnswered(state.answers[q.id])).length;
     if (unanswered && !confirm('还有 ' + unanswered + ' 题未作答，确定要提交吗？')) return;
     $('submit-btn').disabled = true;
@@ -508,8 +535,8 @@
     state.rosterPickedClass = '';
     state.savedProfile = null;
     try { localStorage.removeItem(profileKey); localStorage.removeItem(pinKey); } catch (e) { /* ignore */ }
-    ['stu-name', 'stu-id', 'stu-seat', 'plain-seat', 'manual-name', 'manual-id', 'lookup-id']
-      .forEach((id) => { $(id).value = ''; });
+    ['stu-name', 'stu-id', 'manual-name', 'manual-id', 'lookup-id']
+      .forEach((id) => { if ($(id)) $(id).value = ''; });
     $('stu-class').value = '';
     $('manual-class').value = '';
     $('pin-input').value = '';

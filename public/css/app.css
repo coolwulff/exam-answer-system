@@ -192,17 +192,37 @@ table.data td.num { font-variant-numeric: tabular-nums; font-weight: 700; }
 .stat .value.green { color: var(--green); }
 .stat .value.amber { color: var(--amber); }
 
-/* ---------- 题目预览 ---------- */
-.q-editor { border: 1px solid var(--border); border-radius: 11px; padding: 15px; margin-bottom: 12px; background: #fff; }
-.q-editor-head { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; }
+/* ---------- 题目预览与自由编辑 ---------- */
+.q-editor { border: 1px solid var(--border); border-radius: 11px; padding: 15px; margin-bottom: 14px; background: #fff; }
+.q-editor-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .q-no { background: var(--primary); color: #fff; border-radius: 7px; padding: 1px 9px; font-weight: 800; font-size: 13px; }
 .q-stem { font-weight: 600; margin: 9px 0 8px; }
 .q-options { font-size: 13px; color: #475569; padding-left: 4px; }
 .q-options div { padding: 1px 0; }
-.q-editor-fields { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 10px; align-items: end; }
-.q-editor-fields > div { flex: 1 1 170px; }
-.q-editor-fields .pts { flex: 0 0 90px; }
-.q-editor-fields input[type=number] { max-width: 90px; }
+.q-editor-fields { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 10px; align-items: flex-start; }
+.q-editor-fields > div { flex: 1 1 200px; }
+.q-editor-fields .pts { flex: 0 0 100px; }
+.q-editor-fields input[type=number] { max-width: 100px; }
+
+/* 有序材料与复合题编辑器 */
+.question-table { width: 100%; border-collapse: collapse; margin: 10px 0; }
+.question-table td { border: 1px solid var(--border-strong); padding: 8px 10px; white-space: pre-wrap; }
+.q-part-editor { margin-top: 14px; padding: 14px; border: 1px solid #cbd5e1; border-radius: 10px; background: var(--surface-2); }
+.question-part { margin-top: 16px; padding: 14px; border: 1px solid var(--border); border-radius: 10px; }
+.q-parent-fields > .field-label, .q-part-editor > .field-label, .q-item-body > .field-label { margin-top: 10px; display: block; }
+.q-material-preview .stem:empty { display: none; }
+.q-options, .ans-row, .ai-reason { white-space: pre-wrap; }
+.q-editor .q-no { display: inline-block; }
+.q-opt-editor { display: grid; gap: 7px; margin-top: 8px; }
+.q-opt-row { display: flex; align-items: center; gap: 8px; }
+.q-opt-key { font-weight: 800; color: var(--primary); min-width: 24px; text-align: center; }
+.q-opt-row input[type=text] { flex: 1 1 auto; padding: 6px 10px; font-size: 14px; }
+.q-table-edit-wrap { margin-top: 10px; border: 1px dashed var(--border-strong); border-radius: 9px; padding: 10px; background: #fff; }
+.q-table-edit-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+.q-table-edit td { padding: 4px; }
+.q-table-edit input { width: 100%; min-width: 70px; padding: 5px 7px; font-size: 13px; border: 1px solid var(--border); border-radius: 6px; }
+.q-section-input { width: auto; min-width: 170px; max-width: 240px; padding: 4px 9px; font-size: 13px; }
+.q-head-actions { margin-left: auto; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 
 /* ---------- 题目图片 ---------- */
 .q-image-editor { margin-top: 12px; border-top: 1px dashed var(--border-strong); padding-top: 10px; }

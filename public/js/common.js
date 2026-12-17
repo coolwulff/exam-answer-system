@@ -78,5 +78,40 @@ window.App = (function () {
     return '<span class="badge badge-' + esc(type) + '">' + esc(label || map[type] || type) + '</span>';
   }
 
-  return { api, toast, esc, fmtTime, fmtDuration, getToken, setToken, clearToken, typeBadge, useTokenKey };
+  function renderQuestionContent(q) {
+    const imageHtml = (image) => {
+      if (!image || !/^data:image\/[a-z0-9.+-]+;base64,[a-z0-9+/]+={0,2}$/i.test(image.dataUrl || '')) return '';
+      return '<div class="q-image"><img src="' + esc(image.dataUrl) + '" alt="' + esc(image.name || '题目图片') + '" loading="lazy"></div>';
+    };
+    const hasContent = Array.isArray(q.content) && q.content.length > 0;
+    const blocks = hasContent ? q.content : [{ type: 'text', text: q.stem }];
+    const seenImages = new Set();
+    let html = blocks.map((block) => {
+      if (!block) return '';
+      if (block.type === 'text') return '<div class="stem">' + esc(block.text).replace(/\n/g, '<br>') + '</div>';
+      if (block.type === 'image') {
+        if (block.image) seenImages.add(block.image.dataUrl);
+        return imageHtml(block.image);
+      }
+      if (block.type === 'table') {
+        return '<div class="table-scroll"><table class="question-table"><tbody>' +
+          (Array.isArray(block.rows) ? block.rows : []).map((row) => '<tr>' +
+            (Array.isArray(row) ? row : []).map((cell) => {
+              const span = Number(cell && cell.colSpan);
+              const colSpan = Number.isInteger(span) && span > 0 && span <= 1000 ? span : 1;
+              return '<td colspan="' + colSpan + '">' + esc(cell && cell.text).replace(/\n/g, '<br>') + '</td>';
+            }).join('') + '</tr>').join('') + '</tbody></table></div>';
+      }
+      return '';
+    }).join('');
+    (q.images || []).forEach((image) => {
+      if (image && !seenImages.has(image.dataUrl)) {
+        html += imageHtml(image);
+        seenImages.add(image.dataUrl);
+      }
+    });
+    return html;
+  }
+
+  return { api, toast, esc, renderQuestionContent, fmtTime, fmtDuration, getToken, setToken, clearToken, typeBadge, useTokenKey };
 })();

@@ -27,8 +27,8 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
-const { extractParagraphs, extractImages } = require('./lib/docx');
-const { parseQuestions, gradeSubmission, letters, normJudge, DEFAULT_POINTS, shortAnswerToChoice } = require('./lib/quiz');
+const { extractParagraphs, extractDocumentBlocks } = require('./lib/docx');
+const { parseQuestions, parseDocumentQuestions, answerItems, gradeSubmission, letters, normJudge } = require('./lib/quiz');
 
 const ROOT = __dirname;
 const PUBLIC_DIR = path.join(ROOT, 'public');
@@ -461,14 +461,106 @@ function cleanImages(images) {
   ).map((im) => ({ name: String(im.name || '').slice(0, 120), dataUrl: im.dataUrl }));
 }
 
-/** 清洗一组题目（试卷库 / 草稿 / 发布快照共用） */
+function cleanContentBlocks(content) {
+  if (!Array.isArray(content)) return undefined;
+  const out = [];
+  for (const b of content.slice(0, 60)) {
+    if (!b || typeof b !== 'object') continue;
+    if (b.type === 'text') {
+      const text = String(b.text || '');
+      if (text) out.push({ type: 'text', text: text.slice(0, 8000) });
+    } else if (b.type === 'image') {
+      const imgs = cleanImages(b.image ? [b.image] : []);
+      if (imgs.length) out.push({ type: 'image', image: imgs[0] });
+    } else if (b.type === 'table' && Array.isArray(b.rows)) {
+      const rows = b.rows.slice(0, 24).filter(Array.isArray).map((row) =>
+        row.slice(0, 16).map((cell) => {
+          const span = Number(cell && cell.colSpan);
+          return {
+            text: String((cell && cell.text) || '').slice(0, 1000),
+            colSpan: Number.isInteger(span) && span > 0 && span <= 32 ? span : 1
+          };
+        })
+      );
+      if (rows.length) out.push({ type: 'table', rows });
+    }
+  }
+  return out;
+}
+
+function cleanOptions(options, type) {
+  const VALID_KEYS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
+  if (type === 'judge') {
+    if (!Array.isArray(options) || options.length < 2) {
+      return [{ key: 'A', text: '正确' }, { key: 'B', text: '错误' }];
+    }
+  }
+  if (type !== 'single' && type !== 'multiple' && type !== 'judge') return [];
+  if (!Array.isArray(options)) return [];
+  const used = new Set();
+  return options.slice(0, 8).map((o, idx) => {
+    const rawKey = String((o && o.key) || '').trim().toUpperCase().slice(0, 1);
+    const key = (/^[A-H]$/.test(rawKey) && !used.has(rawKey))
+      ? rawKey
+      : (VALID_KEYS.find((k) => !used.has(k)) || VALID_KEYS[idx] || 'A');
+    used.add(key);
+    return { key, text: String((o && o.text) || '').trim().slice(0, 1000) };
+  }).filter((o) => o.text);
+}
+
+function cleanSingleItem(raw, fallbackId, order) {
+  const VALID_TYPES = ['single', 'multiple', 'judge', 'fill', 'short'];
+  const type = VALID_TYPES.includes(raw.type) ? raw.type : 'short';
+  const item = {
+    ...raw,
+    id: String(raw.id || fallbackId),
+    type,
+    order,
+    stem: String(raw.stem || ''),
+    options: cleanOptions(raw.options, type),
+    answer: type === 'single' || type === 'multiple'
+      ? letters(raw.answer)
+      : type === 'judge'
+        ? (normJudge(raw.answer) || '')
+        : String(raw.answer || '').trim(),
+    analysis: '',
+    points: raw.points === null || raw.points === undefined || raw.points === ''
+      ? null : Math.max(0, Number(raw.points) || 0),
+    images: cleanImages(raw.images)
+  };
+  if (type !== 'short') {
+    delete item.manualOnly;
+    delete item.offlineWork;
+  } else {
+    if (raw.offlineWork) item.offlineWork = true;
+    else delete item.offlineWork;
+  }
+  if (Array.isArray(raw.content)) item.content = cleanContentBlocks(raw.content);
+  return item;
+}
+
+/** 清洗一组题目（试卷库 / 草稿 / 发布快照共用，兼容普通题与带 parts 的复杂大题） */
 function cleanQuestions(questions) {
   if (!Array.isArray(questions)) return [];
-  return questions.map((q, i) => ({
-    ...q,
-    id: String(q.id || 'q' + (q.no || i + 1) + '_' + i),
-    images: cleanImages(q.images)
-  }));
+  return questions.map((q, i) => {
+    const id = String(q.id || 'q' + (q.no || i + 1) + '_' + i);
+    const cleaned = cleanSingleItem(q, id, i + 1);
+    if (Array.isArray(q.parts) && q.parts.length) {
+      cleaned.parts = q.parts.map((p, j) => {
+        const part = cleanSingleItem(p, id + '_p' + (j + 1), j + 1);
+        part.no = j + 1;
+        return part;
+      });
+      if (cleaned.parts.every(p => Number.isFinite(p.points))) {
+        cleaned.points = Number(cleaned.parts.reduce((sum, p) => sum + p.points, 0).toFixed(8));
+      }
+      cleaned.options = [];
+      cleaned.answer = '';
+    } else {
+      delete cleaned.parts;
+    }
+    return cleaned;
+  });
 }
 
 /** 在所有教师里查找试卷（用于跨教师访问时给出明确的 403） */
@@ -481,7 +573,7 @@ function findPaperGlobal(id) {
 }
 
 function paperFullScore(paper) {
-  return (paper.questions || []).reduce((a, q) => a + (Number(q.points) || 0), 0);
+  return (paper.questions || []).reduce((sum, q) => sum + (Number(q.points) || 0), 0);
 }
 
 function paperView(p) {
@@ -566,9 +658,9 @@ function classRosterView(teacher, classFilter, sessionFilter) {
     .sort((a, b) => normalizeStudentId(a.studentId).localeCompare(normalizeStudentId(b.studentId), 'zh-CN', { numeric: true }));
 }
 
-/** 主观题（需要人工/AI 给分）：简答题 + 无标准答案的填空题 */
+/** 主观题（需要人工/AI 给分）：简答题 + 无标准答案的填空题 + 标记 manualOnly 的题 */
 function isManualQuestion(q) {
-  return q.type === 'short' || (q.type === 'fill' && !String(q.answer || '').trim());
+  return !!(q && q.manualOnly) || q.type === 'short' || (q.type === 'fill' && !String(q.answer || '').trim());
 }
 
 function resultsView(teacher, classFilter, sessionFilter) {
@@ -648,7 +740,7 @@ function sessionView(s) {
     active: !!s.active,
     settings: s.settings || {},
     questionCount: (s.questions || []).length,
-    fullScore: (s.questions || []).reduce((a, q) => a + (Number(q.points) || 0), 0)
+    fullScore: answerItems(s.questions || []).reduce((a, q) => a + (Number(q.points) || 0), 0)
   };
 }
 
@@ -718,6 +810,37 @@ function pinRecordFail(ip) {
 
 function pinRecordSuccess(ip) { pinAttempts.delete(ip); }
 
+function studentContentView(content) {
+  if (!Array.isArray(content)) return [];
+  return content.map((b) => {
+    if (b.type === 'text') return { type: 'text', text: String(b.text || '') };
+    if (b.type === 'image') return { type: 'image', image: b.image ? { name: b.image.name || '', dataUrl: b.image.dataUrl || '' } : null };
+    if (b.type === 'table') return { type: 'table', rows: (b.rows || []).map(row => row.map(c => ({ text: c.text || '', colSpan: c.colSpan || 1 }))) };
+    return null;
+  }).filter(Boolean);
+}
+
+function studentQuestionView(q) {
+  const TYPE_MAP = { single: '单选题', multiple: '多选题', judge: '判断题', fill: '填空题', short: '简答题' };
+  const hasParts = Array.isArray(q.parts) && q.parts.length > 0;
+  const view = {
+    id: q.id,
+    no: q.no,
+    order: q.order,
+    type: q.type,
+    typeLabel: TYPE_MAP[q.type] || q.type,
+    stem: q.stem || '',
+    options: Array.isArray(q.options) ? q.options.map((o) => ({ key: o.key, text: o.text })) : [],
+    points: hasParts ? Number(q.parts.reduce((sum, p) => sum + (Number(p.points) || 0), 0).toFixed(8)) : q.points,
+    images: (q.images || []).map((im) => ({ name: im.name || '', dataUrl: im.dataUrl || '' }))
+  };
+  if (q.sectionTitle) view.sectionTitle = String(q.sectionTitle);
+  if (q.offlineWork) view.offlineWork = true;
+  if (Array.isArray(q.content) && q.content.length) view.content = studentContentView(q.content);
+  if (hasParts) view.parts = q.parts.map(studentQuestionView);
+  return view;
+}
+
 function studentExamView(session, className, name, studentId) {
   const mine = findSessionSubmission(session.sessionId, className, name, studentId);
   return {
@@ -729,17 +852,7 @@ function studentExamView(session, className, name, studentId) {
     submitted: !!mine,
     submittedAt: mine ? mine.submittedAt : null,
     // v3 延迟批改：学生端永不返回成绩（submittedScore 已移除，showScoreToStudent 字段保留但不再读取）
-    questions: (session.questions || []).map((q) => ({
-      id: q.id,
-      no: q.no,
-      order: q.order,
-      type: q.type,
-      typeLabel: { single: '单选题', multiple: '多选题', judge: '判断题', fill: '填空题', short: '简答题' }[q.type] || q.type,
-      stem: q.stem,
-      options: q.options,
-      points: q.points,
-      images: (q.images || []).map((im) => ({ name: im.name || '', dataUrl: im.dataUrl || '' }))
-    }))
+    questions: (session.questions || []).map(studentQuestionView)
   };
 }
 
@@ -750,7 +863,7 @@ const AI_PARSE_PROMPT_MAX = 80000;
 function buildParseMessages(text) {
   const user = [
     '请从下面的试卷文本中提取全部题目，严格按原文内容，不要自己编造或改写题干、选项和答案。',
-    '对每道题输出：no（卷面题号数字）、type（single=单选 / multiple=多选 / judge=判断 / fill=填空 / short=简答）、stem（题干，去掉答案括号本身）、options（选择题/判断题的选项数组 [{"key":"A","text":"选项内容"}]，判断题可用 [{"key":"A","text":"正确"},{"key":"B","text":"错误"}]，填空和简答给空数组）、answer（客观题给标准答案如 C / ABC / 对 / 错，填空多个空用英文分号 ; 分隔；主观题或原文没有答案给空字符串）、points（数字分值，按卷面标注）、analysis（解析，没有给空字符串）。',
+    '对每道题输出：no（卷面题号数字）、type（single=单选 / multiple=多选 / judge=判断 / fill=填空 / short=简答）、stem（题干，去掉答案括号本身）、options（选择题/判断题的选项数组 [{"key":"A","text":"选项内容"}]，判断题可用 [{"key":"A","text":"正确"},{"key":"B","text":"错误"}]，填空和简答给空数组）、answer（客观题给标准答案如 C / ABC / 对 / 错，填空多个空用英文分号 ; 分隔；主观题或原文没有答案给空字符串）。只抽取题目，不输出或估计分值。',
     '只输出一个 JSON 对象，格式：{"questions":[...]}，不要输出任何其他文字。',
     '',
     '试卷文本：',
@@ -763,7 +876,7 @@ function buildParseMessages(text) {
 }
 
 /** AI 返回的题目数组 → 服务端标准题目结构（非法项跳过） */
-function parseAiQuestions(content) {
+function parseAiQuestions(content, sourceText) {
   let raw = String(content || '').trim().replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/, '').trim();
   const m = raw.match(/\{[\s\S]*\}/);
   let list;
@@ -775,6 +888,7 @@ function parseAiQuestions(content) {
   }
   if (!list || !list.length) throw new Error('AI 没有提取到题目');
   const out = [];
+  const sourceQuestions = parseQuestions(String(sourceText || '').split(/\r?\n/));
   for (const item of list) {
     if (!item || typeof item !== 'object') continue;
     const stem = String(item.stem || item.title || '').trim();
@@ -801,9 +915,10 @@ function parseAiQuestions(content) {
       answer = letters(answer);
       if (options.length < 2) continue;
     }
-    let points = Number(item.points);
-    if (!isFinite(points) || points <= 0) points = DEFAULT_POINTS[type];
-    points = Math.min(points, 100);
+    // AI 只识别题目内容，分值由本地规则从原文按题号匹配，忽略 AI 返回的 points。
+    const no = Number(item.no) || out.length + 1;
+    const matches = sourceQuestions.filter(q => q.no === no && q.type === type);
+    const points = matches.length === 1 ? matches[0].points : null;
     out.push({
       id: 'q' + (out.length + 1) + '_' + out.length,
       no: Number(item.no) || out.length + 1,
@@ -811,7 +926,7 @@ function parseAiQuestions(content) {
       stem,
       options,
       answer,
-      analysis: String(item.analysis || '').slice(0, 500),
+      analysis: '',
       points
     });
   }
@@ -822,7 +937,7 @@ function parseAiQuestions(content) {
 /** 本地解析失败时的 AI 兜底入口（整卷解析耗时更长，超时放宽到 90 秒） */
 async function aiParseText(text) {
   const content = await callChatAI(buildParseMessages(text), 90000);
-  return parseAiQuestions(content);
+  return parseAiQuestions(content, text);
 }
 
 function parseDocText(buf, filename) {
@@ -880,13 +995,12 @@ function buildAiMessages(q, studentAnswer) {
   const user = [
     '题目：' + (q.stem || ''),
     String(q.answer || '').trim() ? ('参考答案：' + q.answer) : '（无标准答案，按答案合理程度给分）',
-    q.analysis ? ('评分要点/解析：' + q.analysis) : '',
     '满分：' + q.points,
     '学生答案：' + ((studentAnswer === undefined || studentAnswer === null || String(studentAnswer).trim() === '') ? '（未作答）' : studentAnswer),
     '请严格只返回一个 JSON 对象，格式：{"score": 数字, "maxScore": ' + q.points + ', "reason": "简短理由"}，不要输出任何其他文字。'
   ].filter(Boolean).join('\n');
   return [
-    { role: 'system', content: '你是一位严谨的阅卷老师，根据参考答案和评分要点给学生答案打分。只输出 JSON，不输出其他内容。' },
+    { role: 'system', content: '你是一位严谨的阅卷老师，根据题目和参考答案给学生答案打分。只输出 JSON，不输出其他内容。' },
     { role: 'user', content: user }
   ];
 }
@@ -913,15 +1027,16 @@ function aiShouldGrade(q, sub) {
   return true;
 }
 
-/** 对一份答卷执行 AI 批改（只处理简答题等主观题） */
+/** 对一份答卷执行 AI 批改（只处理简答题等主观题；线下实操题如 Linkboy 跳过留给教师手工打分） */
 async function aiGradeSubmission(sub) {
-  const questions = (sub.questions && sub.questions.length) ? sub.questions : [];
-  const manual = questions.filter(isManualQuestion);
+  const questions = answerItems((sub.questions && sub.questions.length) ? sub.questions : []);
+  const manual = questions.filter((q) => isManualQuestion(q) && !q.offlineWork);
   const targets = manual.filter((q) => aiShouldGrade(q, sub));
   const result = { graded: 0, skipped: manual.length - targets.length, failed: 0, errors: [] };
   for (const q of targets) {
     try {
-      const content = await callChatAI(buildAiMessages(q, sub.answers ? sub.answers[q.id] : ''));
+      const questionForGrading = { ...q, stem: q.stem || (q.content || []).filter(b => b.type === 'text').map(b => b.text).join('\n') };
+      const content = await callChatAI(buildAiMessages(questionForGrading, sub.answers ? sub.answers[q.id] : ''));
       const v = parseAiVerdict(content, q.points);
       sub.manualScores = sub.manualScores || {};
       sub.aiScores = sub.aiScores || {};
@@ -1227,6 +1342,9 @@ async function handleTeacherApi(req, res, teacher, route, url) {
     }
     if (!paper) return fail(res, 404, '找不到要发布的试卷，请先在试卷库保存试卷');
     if (!paper.questions.length) return fail(res, 400, '这份试卷还没有题目，请先编辑并保存');
+    if (answerItems(paper.questions).some(q => q.points === null || q.points === undefined || q.points === '' || !Number.isFinite(Number(q.points)))) {
+      return fail(res, 400, '试卷有题目或小题未填写分值，请在校对页手动填写后保存');
+    }
     const session = publishPin(teacher, paper);
     return ok(res, { session: sessionView(session), classes: [...(teacher.classes || [])] });
   }
@@ -1370,71 +1488,6 @@ async function handleTeacherApi(req, res, teacher, route, url) {
     return ok(res, { summary });
   }
 
-  if (route === '/api/teacher/suggest-points' && method === 'POST') {
-    const body = await readJsonBody(req);
-    const targetRaw = Number(body?.targetScore);
-    const targetScore = Number.isFinite(targetRaw) && targetRaw > 0 ? Math.min(targetRaw, 1000) : 100;
-    const input = body?.questions;
-    if (!Array.isArray(input) || input.length < 1 || input.length > 1000) {
-      return fail(res, 400, '分值建议支持 1 至 1000 道题');
-    }
-    const ids = new Set();
-    const questions = [];
-    for (const q of input) {
-      if (!q || typeof q.id !== 'string' || !/^[\w-]{1,64}$/.test(q.id) || ids.has(q.id) || !Object.hasOwn(DEFAULT_POINTS, q.type)) {
-        return fail(res, 400, '题目编号或题型无效');
-      }
-      ids.add(q.id);
-      questions.push({ id: q.id, type: q.type, points: Number.isFinite(q.points) && q.points > 0 ? Math.min(q.points, 100) : DEFAULT_POINTS[q.type] });
-    }
-    if (!aiConfigured()) return fail(res, 503, '未配置 AI，保留原分值');
-    try {
-      const content = await callChatAI([
-        { role: 'system', content: '为试卷提供计分相对权重。以原分为主要参考，保留题型差异，相同题型、相同原分的题目应给相同权重。仅返回 JSON：{"weights":[{"id":"原ID","weight":正数}]}。原样返回每个 ID，不能缺项、重复或添加。权重范围 0.01–100，无须相加为 100。' },
-        { role: 'user', content: JSON.stringify(questions) }
-      ], 20000, 1);
-      const rows = JSON.parse(content.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '')).weights;
-      if (!Array.isArray(rows) || rows.length !== ids.size) throw new Error('数量不匹配');
-      const weights = new Map();
-      for (const row of rows) {
-        if (!row || !ids.has(row.id) || weights.has(row.id) || !Number.isFinite(row.weight) || row.weight < 0.01 || row.weight > 100) {
-          throw new Error('无效权重');
-        }
-        weights.set(row.id, Math.round(row.weight * 100));
-      }
-      let scale = 1;
-      while (targetScore * scale < questions.length) scale *= 2;
-      let remaining = targetScore * scale;
-      let pending = questions.map((q, i) => ({ i, weight: weights.get(q.id) }));
-      const units = Array(questions.length).fill(1);
-      // 先锁定不足一个单位的题，再对其余题统一分配余数。
-      while (pending.length) {
-        const weightSum = pending.reduce((sum, q) => sum + q.weight, 0);
-        const eligible = pending.filter(q => remaining * q.weight >= weightSum);
-        if (eligible.length < pending.length) {
-          remaining -= pending.length - eligible.length;
-          pending = eligible;
-          continue;
-        }
-        let left = remaining;
-        for (const q of pending) {
-          const numerator = remaining * q.weight;
-          units[q.i] = Math.floor(numerator / weightSum);
-          q.remainder = numerator % weightSum;
-          left -= units[q.i];
-        }
-        pending.sort((a, b) => b.remainder - a.remainder || a.i - b.i);
-        for (let i = 0; i < left; i++) units[pending[i].i]++;
-        break;
-      }
-      const scores = questions.map((q, i) => ({ id: q.id, points: units[i] / scale }));
-      if (units.some(n => n < 1) || scores.reduce((sum, q) => sum + q.points, 0) !== targetScore) throw new Error('总分校验失败');
-      return ok(res, { scores });
-    } catch {
-      return fail(res, 502, 'AI 未能给出有效的分值建议，保留原分值');
-    }
-  }
-
   /* ---------- 解析文档（本地优先，AI 兜底，人工校对） ---------- */
 
   if (route === '/api/teacher/parse' && method === 'POST') {
@@ -1467,17 +1520,12 @@ async function handleTeacherApi(req, res, teacher, route, url) {
     if (!text.trim()) return fail(res, 400, '文档是空的，或者没有可识别的文字');
 
     const localParse = () => {
-      const qs = parseQuestions(text.split(/\r?\n/));
-      const converted = qs.map((q) => shortAnswerToChoice(q) || q);
-      if (converted !== qs && converted.some((q) => q.type === 'single' && q.options && q.options.length >= 2)) {
-        const imgs = filename && /\.docx$/i.test(filename) && partsFileBuffer ? extractImages(partsFileBuffer) : [];
-        // 图片按文档顺序挂到转换后的流程图题；只挂存在图片的题，避免串到普通选择题
-        const imageTargets = converted.filter((q) => /流程图/.test(q.stem || '') || /费用|收费/.test(q.stem || ''));
-        imgs.slice(0, imageTargets.length).forEach((im, i) => {
-          imageTargets[i].images = cleanImages([im]);
-        });
+      if (partsFileBuffer && /\.docx$/i.test(filename)) {
+        return parseDocumentQuestions(extractDocumentBlocks(partsFileBuffer));
       }
-      return converted;
+      const blocks = text.split(/\r?\n/).map(text => ({ type: 'paragraph', text }));
+      return /(?:^|\n)\s*[一二三四五六七八九十]+[、.．]\s*(?:简答|问答|主观|实践|综合|操作|材料)/.test(text)
+        ? parseDocumentQuestions(blocks) : parseQuestions(text.split(/\r?\n/));
     };
     if (!forceAi) {
       const questions = localParse();
@@ -1529,7 +1577,7 @@ async function handleStudentApi(req, res, route, url) {
       title: session.title,
       paperName: session.paperName,
       questionCount: (session.questions || []).length,
-      fullScore: (session.questions || []).reduce((a, q) => a + (Number(q.points) || 0), 0),
+      fullScore: answerItems(session.questions || []).reduce((a, q) => a + (Number(q.points) || 0), 0),
       classes: t ? [...(t.classes || [])] : [],
       rosterMode: rosterModeFor(t)
     });

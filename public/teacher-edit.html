@@ -71,15 +71,18 @@
     </section>
 
     <!-- 题目预览 -->
-    <section class="card" id="questions-card" style="display:none">
-      <div class="card-head"><div class="step">2</div><h2>题目预览与校对</h2>
+    <section class="card" id="questions-card">
+      <div class="card-head"><div class="step">2</div><h2>题目编辑与校对</h2>
         <span class="hint" id="question-summary"></span></div>
       <div class="notice notice-warn">
-        请核对每个题目的<b>题型、正确答案和分值</b>，需要看图答题的题目可在每道题下方「添加图片」。客观题会自动判分；简答题可用 AI 批改或人工给分。
+        可自由修改每道题及大题内各小题的<b>题型、题干、选项、表格、图片、答案和分值</b>，也可随时新增或删除题目/小题。修改后请点击下方保存按钮写入。
       </div>
-      <p id="score-suggestion" class="muted small" role="status"></p>
+      <p id="score-status" class="muted small" role="status">分值按原卷标注保留；未标分的题目请手动填写，修改整卷满分不会重新分配题目分数。</p>
       <div id="question-list"></div>
-      <div class="btn-row" style="margin-top:16px">
+      <div class="btn-row" style="margin-top:12px">
+        <button type="button" class="btn" id="add-question-btn">＋ 新增一道题</button>
+      </div>
+      <div class="btn-row" style="margin-top:16px;padding-top:14px;border-top:1px solid var(--border)">
         <button class="btn btn-primary" id="save-draft-btn">保存草稿</button>
         <button class="btn" id="save-paper-btn">保存为试卷…</button>
         <button class="btn" id="save-shared-btn">存入公共试卷库…</button>

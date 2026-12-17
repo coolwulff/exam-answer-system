@@ -606,11 +606,18 @@
   function findResult(id) { return state.results.find((r) => r.id === id); }
 
   function questionsOf(r) {
-    return (r && r.questions && r.questions.length) ? r.questions : [];
+    return ((r && r.questions) || []).flatMap((q, i) => {
+      const parentLabel = '第 ' + (q.order || q.no || i + 1) + ' 题';
+      if (Array.isArray(q.parts) && q.parts.length) {
+        return q.parts.map((part, j) => ({ ...part, parentQuestion: q,
+          displayLabel: parentLabel + ' · 子问 ' + (part.no || j + 1) }));
+      }
+      return [{ ...q, displayLabel: parentLabel }];
+    });
   }
 
   function isManualQuestion(q) {
-    return q.type === 'short' || (q.type === 'fill' && !q.answer);
+    return q.manualOnly || q.type === 'short' || (q.type === 'fill' && !q.answer);
   }
 
   function hasManualQuestions(r) {
@@ -622,7 +629,7 @@
     if (q.type === 'single' || q.type === 'multiple') {
       return String(ans).toUpperCase().split('').map((ch) => {
         const o = (q.options || []).find((x) => x.key === ch);
-        return '<span class="badge badge-single" style="margin-right:5px">' + ch + (o ? '. ' + App.esc(o.text) : '') + '</span>';
+        return '<span class="badge badge-single" style="margin-right:5px">' + App.esc(ch) + (o ? '. ' + App.esc(o.text) : '') + '</span>';
       }).join('');
     }
     return App.esc(ans);
@@ -650,7 +657,10 @@
     const qs = questionsOf(r);
     $('detail-body').innerHTML = qs.map((q, i) => {
       const ans = r.answers ? r.answers[q.id] : '';
-      const got = r.scores ? r.scores[q.id] : null;
+      const manualScore = r.manualScores && r.manualScores[q.id];
+      const aiScore = r.aiScores && r.aiScores[q.id];
+      const got = manualScore != null ? manualScore :
+        (r.scores && r.scores[q.id] != null ? r.scores[q.id] : (aiScore ? aiScore.score : null));
       const manual = isManualQuestion(q);
       const src = (r.scoreSource && r.scoreSource[q.id]) || '';
       const srcBadge = manual && got !== null && src
@@ -660,10 +670,10 @@
         : got === Number(q.points) ? '<span class="good">✔ 得分 ' + got + ' / ' + q.points + '</span>'
         : '<span class="bad">✘ 得分 ' + got + ' / ' + q.points + '</span>';
       return '<div class="review-item">' +
-        '<div><span class="q-no">第 ' + (i + 1) + ' 题</span> ' + App.typeBadge(q.type) + ' <span class="muted small">' + q.points + ' 分</span> ' + srcBadge + '</div>' +
-        '<div class="stem" style="margin-top:8px">' + App.esc(q.stem) + '</div>' +
-        (q.images || []).map((im) =>
-          '<div class="q-image"><img src="' + App.esc(im.dataUrl) + '" alt="' + App.esc(im.name || '题目图片') + '" loading="lazy"></div>').join('') +
+        '<div><span class="q-no">' + App.esc(q.displayLabel) + '</span> ' + App.typeBadge(q.type) + ' <span class="muted small">' + App.esc(q.points) + ' 分</span> ' + srcBadge + '</div>' +
+        (q.parentQuestion && (!qs[i - 1] || qs[i - 1].parentQuestion !== q.parentQuestion)
+          ? App.renderQuestionContent(q.parentQuestion) : '') +
+        App.renderQuestionContent(q) +
         '<div class="ans-row"><span>学生作答：' + formatAnswer(q, ans) + '</span></div>' +
         (manual ? '' : '<div class="ans-row"><span>正确答案：<b>' + (q.answer ? App.esc(q.answer) : '（无标准答案）') + '</b></span>' +
         '<span>' + status + '</span></div>') +
@@ -673,7 +683,6 @@
           '<input type="number" class="manual-score" data-qid="' + App.esc(q.id) + '" min="0" max="' + q.points + '" step="0.5" ' +
           'style="width:100px" value="' + (got === null || got === undefined ? '' : got) + '" placeholder="未给分">' +
           status + '</div>' : '') +
-        (q.analysis ? '<div class="small muted" style="margin-top:6px">解析：' + App.esc(q.analysis) + '</div>' : '') +
         '</div>';
     }).join('') || '<div class="empty">该试卷没有题目</div>';
 
@@ -737,9 +746,9 @@
       state.sessionFilter === '__all__' || r.sessionId === state.sessionFilter);
     if (!rows.length) return App.toast('还没有可导出的成绩');
     const allQ = new Map();
-    rows.forEach((r) => (r.questions || []).forEach((q) => allQ.set(q.id, q)));
+    rows.forEach((r) => questionsOf(r).forEach((q) => allQ.set(q.id, q)));
     const head = ['班级', '学号', '姓名', '座位', '状态', '场次', 'PIN', '考试标题', '提交时间', '用时(秒)', '总分', '满分'];
-    allQ.forEach((q) => head.push('第' + (q.order || q.no) + '题(' + q.points + '分)'));
+    allQ.forEach((q) => head.push(q.displayLabel + '(' + q.points + '分)'));
     const cell = (v) => '"' + String(v === undefined || v === null ? '' : v).replace(/"/g, '""') + '"';
     const lines = [head.map(cell).join(',')];
     rows.forEach((r) => {

@@ -40,32 +40,24 @@
         本场考试：<b id="exam-brief">—</b>
       </div>
 
-      <!-- 名单模式：输入学号，自动带出姓名与班级 -->
+      <!-- 名单模式：输入学号 + 选择班级 → 查询 → 有信息直接进入，无信息手动填姓名 -->
       <div id="roster-flow" style="display:none">
         <div class="form-row">
           <div class="form-group">
             <label class="field-label" for="lookup-id">学号 <span style="color:var(--red)">*</span></label>
-            <div class="lookup-row">
-              <input type="text" id="lookup-id" inputmode="numeric" placeholder="请输入你的学号（只填数字）" autocomplete="off">
-              <button class="btn" id="lookup-btn">查询名单</button>
-            </div>
+            <input type="text" id="lookup-id" inputmode="numeric" placeholder="请输入你的学号（只填数字）" autocomplete="off">
           </div>
-        </div>
-        <div class="form-row" id="roster-class-row" style="display:none">
-          <div class="form-group">
-            <label class="field-label" for="roster-class">你的学号出现在多个班级，请选择 <span style="color:var(--red)">*</span></label>
+          <div class="form-group" id="roster-class-row">
+            <label class="field-label" for="roster-class">班级 <span style="color:var(--red)">*</span></label>
             <select id="roster-class"></select>
+          </div>
+          <div class="form-group" style="flex:0 0 auto;align-self:flex-end">
+            <button class="btn" id="lookup-btn">查询</button>
           </div>
         </div>
         <div id="roster-error" class="notice notice-error" style="display:none"></div>
         <div id="roster-confirm" class="notice notice-ok" style="display:none"></div>
-        <div class="form-row">
-          <div class="form-group">
-            <label class="field-label" for="stu-seat">座位号（选填）</label>
-            <input type="text" id="stu-seat" placeholder="例如：3排5座" autocomplete="off">
-          </div>
-        </div>
-        <button class="btn btn-primary btn-lg" id="enter-btn">进入答题</button>
+        <button class="btn btn-primary btn-lg" id="enter-btn" disabled>进入答题</button>
 
         <details id="manual-box" style="margin-top:16px">
           <summary class="small" style="cursor:pointer;color:var(--primary);font-weight:700">名单里没有？手动填写信息</summary>
@@ -109,12 +101,6 @@
           <div class="form-group">
             <label class="field-label" for="stu-id">学号 <span style="color:var(--red)">*</span></label>
             <input type="text" id="stu-id" placeholder="请输入学号" autocomplete="off">
-          </div>
-        </div>
-        <div class="form-row">
-          <div class="form-group">
-            <label class="field-label" for="plain-seat">座位号（选填）</label>
-            <input type="text" id="plain-seat" placeholder="例如：3排5座" autocomplete="off">
           </div>
         </div>
         <div class="notice notice-warn" id="class-warning" style="display:none">

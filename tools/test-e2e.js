@@ -218,13 +218,6 @@ function startMockAi() {
         }));
         return;
       }
-      if (asked.includes('为试卷提供计分相对权重')) {
-        const items = JSON.parse(JSON.parse(buf).messages[1].content);
-        const weights = items.filter(q => q.id !== 'invalid-result').map(q => ({ id: q.id, weight: q.points }));
-        res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ weights }) } }] }));
-        return;
-      }
       const score = /满分：3/.test(asked) ? 3 : 4;
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({
@@ -801,9 +794,9 @@ async function main() {
   r = await api(BASE, '/api/teacher/parse', { method: 'POST', token: T1, json: { text: unformattedText } });
   const aiQs = (r.data && r.data.questions) || [];
   t('AI 解析：跳过空题干，得 3 题', aiQs.length === 3, 'len=' + aiQs.length);
-  t('AI 解析：答案归一（a→A）+ 分值字符串转数字', aiQs[0] && aiQs[0].answer === 'A' && aiQs[0].points === 2.5 && aiQs[0].options[0].key === 'A', JSON.stringify(aiQs[0]));
+  t('AI 解析：答案归一，忽略 AI 编造的分值', aiQs[0] && aiQs[0].answer === 'A' && aiQs[0].points === null && aiQs[0].options[0].key === 'A', JSON.stringify(aiQs[0]));
   t('AI 解析：无 type 按答案推断 judge 并补判断选项', aiQs[1] && aiQs[1].type === 'judge' && aiQs[1].answer === '对' && aiQs[1].options.length === 2, JSON.stringify(aiQs[1]));
-  t('AI 解析：非法 type 回退 short + 分值 clamp 100', aiQs[2] && aiQs[2].type === 'short' && aiQs[2].points === 100, JSON.stringify(aiQs[2]));
+  t('AI 解析：非法 type 回退 short，未标分留空', aiQs[2] && aiQs[2].type === 'short' && aiQs[2].points === null, JSON.stringify(aiQs[2]));
 
   const formattedText = '1. 1+1=?（ ）\nA. 2\nB. 3\n答案：A';
   r = await api(BASE, '/api/teacher/parse', { method: 'POST', token: T1, json: { text: formattedText, ai: 1 } });
@@ -844,27 +837,23 @@ async function main() {
   await api(BASE, '/api/teacher/classes', { method: 'POST', token: T1, json: { classes: ['测试一班', '测试二班'] } });
   await api(BASE, '/api/teacher/stop-pin', { method: 'POST', token: T1 });
 
-  /* ---------- 分值建议 ---------- */
-  const scoreMeta = count => Array.from({ length: count }, (_, i) => ({ id: 'q' + i, type: 'single', points: 2 }));
-  const suggest = (questions, token = T1, targetScore) => api(BASE, '/api/teacher/suggest-points', { method: 'POST', token, json: { questions, ...(targetScore ? { targetScore } : {}) } });
+  /* ---------- 原卷分值：不配分、不均分、不调用 AI 配分 ---------- */
   const originalStore = fs.readFileSync(path.join(APP, 'data', 'store.json'), 'utf8');
-  const target70 = await suggest(scoreMeta(27), T1, 70);
-  t('分值建议：目标 70 分', target70.status === 200 && target70.data.scores.length === 27 &&
-    target70.data.scores.every(q => Number.isInteger(q.points) && q.points > 0) &&
-    target70.data.scores.reduce((sum, q) => sum + q.points, 0) === 70, JSON.stringify(target70.data));
-  for (const count of [1, 55, 100, 101, 201]) {
-    const r = await suggest(scoreMeta(count));
-    const scores = r.data?.scores || [];
-    t('分值建议：' + count + ' 题合计 100，正分且整数优先', r.status === 200 && scores.length === count &&
-      scores.every(q => q.points > 0 && (count > 100 || Number.isInteger(q.points))) &&
-      scores.reduce((sum, q) => sum + q.points, 0) === 100);
-  }
-  t('分值建议：无教师令牌拒绝访问', (await suggest(scoreMeta(1), '')).status === 401);
-  t('分值建议：重复题号拒绝', (await suggest([...scoreMeta(1), ...scoreMeta(1)])).status === 400);
-  t('分值建议：AI 缺项不返回部分结果', (await suggest([{ ...scoreMeta(1)[0], id: 'invalid-result' }])).status === 502);
-  await api(BASE, '/api/teacher/ai-config', { method: 'POST', token: T1, json: { baseURL: '' } });
-  t('分值建议：未配置时保留原结果', (await suggest(scoreMeta(1))).status === 503);
-  await api(BASE, '/api/teacher/ai-config', { method: 'POST', token: T1, json: { baseURL: AI_BASE } });
+  const parseText = text => api(BASE, '/api/teacher/parse', { method: 'POST', token: T1, json: { text } });
+  const marked = await parseText('一、单选题（每题1.5分）\n1. 甲（A）\nA. 甲\nB. 乙\n2. 乙（B）\nA. 甲\nB. 乙\n二、简答题\n1. 描述流程（16分）\n（1）分析输入\n（2）分析输出');
+  t('原卷分值：每题1.5分保留小数，大题16分保留', marked.data.questions[0].points === 1.5 && marked.data.questions[1].points === 1.5 && marked.data.questions[2].points === 16);
+  t('原卷分值：16分大题的未标分小题留空，不擅自均分8+8', marked.data.questions[2].parts.every(p => p.points === null));
+  const minutes = await parseText('1. 设备工作30分钟，请简述过程');
+  t('原卷未标分：不默认5分，30分钟不当作30分', minutes.data.questions[0].points === null);
+  const zero = await parseText('1. 线下制作（0分）');
+  t('原卷标注0分：保留0分', zero.data.questions[0].points === 0);
+  const removed = await api(BASE, '/api/teacher/suggest-points', { method: 'POST', token: T1, json: { questions: marked.data.questions } });
+  t('AI 配分接口已移除', removed.status === 404);
+  const forced = await api(BASE, '/api/teacher/parse', { method: 'POST', token: T1, json: { text: '一、单选题（每题3分）\n1. CPU是什么（A）\nA. 甲\nB. 乙', ai: 1 } });
+  t('AI 解析不能改分：AI返回2.5分，最终按原卷3分', forced.data.questions[0].points === 3);
+  t('AI 解析不能编分：原卷无对应标分项留空', forced.data.questions.slice(1).every(q => q.points === null));
+  const editSource = fs.readFileSync(path.join(ROOT, 'public', 'js', 'teacher-edit.js'), 'utf8');
+  t('编辑页无AI配分函数或请求', !/suggestPoints|suggest-points|分值建议/.test(editSource));
   const sampleDir = path.join(ROOT, '..', '七年级');
   if (fs.existsSync(sampleDir)) {
     for (const filename of fs.readdirSync(sampleDir).filter(f => /(?:试题和答案版-优化版|试题和答案版-问卷星导入版)\.docx$/.test(f))) {
@@ -872,34 +861,140 @@ async function main() {
       form.append('file', new Blob([fs.readFileSync(path.join(sampleDir, filename))]), filename);
       const parsed = await fetch(BASE + '/api/teacher/parse', { method: 'POST', headers: { Authorization: 'Bearer ' + T1 }, body: form });
       const { questions, source } = await parsed.json();
-      const before = JSON.stringify(questions);
-      const result = await suggest(questions.map(({ id, type, points }) => ({ id, type, points })));
-      const scores = result.data?.scores || [];
-      const byId = new Map(scores.map(q => [q.id, q.points]));
-      const updated = questions.map(q => ({ ...q, points: byId.get(q.id) }));
-      const omitPoints = items => items.map(({ points, ...q }) => q);
-      t('实卷分值建议（模拟 magpie）：' + filename, parsed.ok && source === 'local' && questions.length === 55 &&
-        questions.every(q => q.answer) && scores.length === 55 &&
-        updated.every(q => Number.isInteger(q.points) && q.points > 0) &&
-        updated.reduce((sum, q) => sum + q.points, 0) === 100 && JSON.stringify(questions) === before &&
-        JSON.stringify(omitPoints(updated)) === JSON.stringify(omitPoints(questions)));
-      if (process.env.TEST_LOCAL_MAGPIE === '1') {
-        await api(BASE, '/api/teacher/ai-config', { method: 'POST', token: T1, json: {
-          baseURL: 'http://127.0.0.1:3425/v1', model: 'workbuddy/hy4flash-free', key: 'magpie-local'
-        } });
-        try {
-          const real = await suggest(questions.map(({ id, type, points }) => ({ id, type, points })));
-          const realScores = real.data?.scores || [];
-          t('实卷分值建议（本机 magpie）：' + filename, real.status === 200 && realScores.length === 55 &&
-            realScores.every(q => Number.isInteger(q.points) && q.points > 0) &&
-            realScores.reduce((sum, q) => sum + q.points, 0) === 100, 'HTTP ' + real.status);
-        } finally {
-          await api(BASE, '/api/teacher/ai-config', { method: 'POST', token: T1, json: { baseURL: AI_BASE, model: 'mock-model' } });
-        }
-      }
+      const optimized = filename.includes('优化版');
+      t('实卷原分保留：' + filename, parsed.ok && source === 'local' && questions.length === 55 && questions.every(q => q.answer) &&
+        (optimized ? questions.slice(0, 40).every(q => q.points === 1.5) && questions.reduce((sum, q) => sum + q.points, 0) === 100 : questions.every(q => q.points === null)));
     }
   }
-  t('分值建议：不写入草稿或试卷', fs.readFileSync(path.join(APP, 'data', 'store.json'), 'utf8') === originalStore);
+  t('解析不写入草稿或试卷', fs.readFileSync(path.join(APP, 'data', 'store.json'), 'utf8') === originalStore);
+
+  /* ---------- 复杂大题 DOCX 导入、子问结构、图片表格锚点与删除隔离 ---------- */
+  console.log('== 复杂大题 DOCX 与复合题块 ==');
+  const hasSecretKeys = (node) => {
+    if (!node || typeof node !== 'object') return false;
+    if (Array.isArray(node)) return node.some(hasSecretKeys);
+    for (const k of Object.keys(node)) {
+      if (k === 'answer' || k === 'answers' || k === 'analysis' || k === 'rubric' || k === 'answerHint') return true;
+      if (hasSecretKeys(node[k])) return true;
+    }
+    return false;
+  };
+  const grade6File = path.join(ROOT, '..', '六年级', '2.2025年秋季学期  预备年级  期末测试（有答案）.docx');
+  if (fs.existsSync(grade6File)) {
+    const fd6 = new FormData();
+    fd6.append('file', new Blob([fs.readFileSync(grade6File)]), '2.2025年秋季学期  预备年级  期末测试（有答案）.docx');
+    const res6 = await fetch(BASE + '/api/teacher/parse', { method: 'POST', headers: { Authorization: 'Bearer ' + T1 }, body: fd6 });
+    const d6 = await res6.json();
+    const q6 = d6.questions || [];
+    t('六年级目标卷解析：共 23 道大题、总分 100（不把小问乱拆）', res6.ok && d6.source === 'local' && q6.length === 23 &&
+      q6.reduce((s, q) => s + q.points, 0) === 100, 'len=' + q6.length);
+    t('六年级目标卷：前 10 单选 + 中 10 判断全部保留正确答案',
+      q6.slice(0, 10).every(q => q.type === 'single' && /^[A-D]$/.test(q.answer)) &&
+      q6.slice(10, 20).every(q => q.type === 'judge' && (q.answer === '对' || q.answer === '错')));
+    const q21 = q6[20], q22 = q6[21], q23 = q6[22];
+    t('第三部分第 1 大题（收费 12 分）：拆出 2 个可独立编辑的小题且流程图挂在小题 2',
+      q21 && q21.points === 12 && Array.isArray(q21.parts) && q21.parts.length === 2 &&
+      q21.parts[0].points === 6 && /或/.test(q21.parts[0].answer) &&
+      q21.parts[1].points === 6 && q21.parts[1].images.length === 1 && /门票5元/.test(q21.parts[1].answer));
+    const tbl22 = (q22 && q22.parts && q22.parts[0] && q22.parts[0].content || []).find(b => b.type === 'table');
+    t('第三部分第 2 大题（空调 16 分）：拆出 2 个小题，小题 1 保留 Word 表格并挖空红字答案',
+      q22 && q22.points === 16 && Array.isArray(q22.parts) && q22.parts.length === 2 &&
+      q22.parts.every(p => p.points === null) &&
+      tbl22 && tbl22.rows.length === 3 && tbl22.rows[1][0].text === '____' && tbl22.rows[1][6].text === '环境温度发生变化' &&
+      tbl22.rows[2][0].text === '温度传感器' && /反馈/.test(q22.parts[1].answer) && /闭环控制系统/.test(q22.parts[1].answer));
+    t('第四部分实践大题（32 分）：拆出 7 分流程图小题 + 25 分 Linkboy 实操小题，完全去除得分点/解析且排除文末说明图',
+      q23 && q23.points === 32 && Array.isArray(q23.parts) && q23.parts.length === 2 &&
+      q23.parts[0].points === 7 && q23.parts[0].images.length === 1 && /24/.test(q23.parts[0].answer) &&
+      q23.parts[1].points === 25 && q23.parts[1].offlineWork === true &&
+      !JSON.stringify(q23).includes('得分点') && !JSON.stringify(q23).includes('极域'));
+
+    // 保存草稿与试卷 → 发布 → 验证删除大题/删除大题内小题仅在保存后生效，且不影响已发布快照
+    await api(BASE, '/api/teacher/draft', { method: 'POST', token: T1, json: { title: '六年级期末测试', questions: q6 } });
+    const p6Res = await api(BASE, '/api/teacher/papers', { method: 'POST', token: T1, json: { name: '六年级期末卷', title: '六年级期末测试', questions: q6 } });
+    const p6Id = p6Res.data.paper.id;
+    t('保存原卷大题16分且小题仍留空', p6Res.data.paper.fullScore === 100);
+    const blocked6 = await api(BASE, '/api/teacher/publish', { method: 'POST', token: T1, json: { paperId: p6Id } });
+    t('缺分小题在发布前提示教师填写', blocked6.status === 400 && /未填写分值/.test(blocked6.data.error));
+    // 以下8+8分由测试显式模拟教师填写，解析器不会分配。
+    const assigned6 = JSON.parse(JSON.stringify(q6));
+    assigned6[21].parts.forEach(p => { p.points = 8; });
+    await api(BASE, '/api/teacher/papers/' + p6Id, { method: 'POST', token: T1, json: { questions: assigned6 } });
+    const pub6 = await api(BASE, '/api/teacher/publish', { method: 'POST', token: T1, json: { paperId: p6Id } });
+    const pin6 = pub6.data.session.pin;
+    const draftBefore = await api(BASE, '/api/teacher/draft', { token: T1 });
+    t('删除前草稿为 23 题', draftBefore.data.draft.questions.length === 23);
+
+    // 模拟教师删除第 23 大题内的第 2 小题（Linkboy 25分），并把第 1 小题改为单选题保存
+    const editedQs = JSON.parse(JSON.stringify(q6));
+    editedQs[22].parts.splice(1, 1); // 删除小题 2
+    editedQs[22].parts[0] = {
+      ...editedQs[22].parts[0],
+      type: 'single',
+      options: [{ key: 'A', text: '24、检测到温度>30、停止' }, { key: 'B', text: '30、停止、24' }],
+      answer: 'A',
+      points: 7
+    };
+    const p6Edited = await api(BASE, '/api/teacher/papers', { method: 'POST', token: T1, json: { name: '六年级删小题卷', title: '六年级删小题测试', questions: editedQs } });
+    t('删除大题内 Linkboy 小题并保存后：大题只剩 1 小题，整卷满分自动重算为 75 分',
+      p6Edited.status === 200 && p6Edited.data.paper.fullScore === 75);
+
+    // 模拟教师在编辑页删除整道第 22 题后点「保存草稿」
+    const trimmedQs = q6.filter((_, idx) => idx !== 21);
+    await api(BASE, '/api/teacher/draft', { method: 'POST', token: T1, json: { title: '六年级期末测试', questions: trimmedQs } });
+    const draftAfter = await api(BASE, '/api/teacher/draft', { token: T1 });
+    t('删除整道大题并保存草稿后变为 22 题且 order 重排', draftAfter.data.draft.questions.length === 22 && draftAfter.data.draft.questions[21].order === 22);
+    // 已发布的考试与已保存试卷不受草稿删除影响
+    const stuExam6 = await api(BASE, '/api/student/exam?pin=' + pin6 + '&studentId=01');
+    t('草稿删除不影响已发布考试（学生端仍拿到 23 题、小题含表格与图片、无答案泄露）',
+      stuExam6.status === 200 && stuExam6.data.exam.questions.length === 23 &&
+      stuExam6.data.exam.questions[20].parts[1].images.length === 1 &&
+      stuExam6.data.exam.questions[21].parts[0].content.some(b => b.type === 'table') &&
+      !hasSecretKeys(stuExam6.data.exam) && !JSON.stringify(stuExam6.data.exam).includes('得分点'));
+    await api(BASE, '/api/teacher/stop-pin', { method: 'POST', token: T1 });
+  }
+
+  // 复合子问大题（parts 选择题 + Linkboy 离线实操子问）全链路验证
+  const compoundPaper = await api(BASE, '/api/teacher/papers', {
+    method: 'POST', token: T1,
+    json: {
+      name: '复合大题验证卷',
+      title: '复合大题测试',
+      questions: [
+        { id: 'cq1', no: 1, type: 'single', stem: '基础单选题', options: [{ key: 'A', text: '对项' }, { key: 'B', text: '错项' }], answer: 'A', points: 10 },
+        {
+          id: 'cq2', no: 2, type: 'short', sectionTitle: '四、实践题（共28分）',
+          stem: '制作智能温控风扇系统',
+          content: [{ type: 'text', text: '制作智能温控风扇系统' }],
+          parts: [
+            { id: 'cq2_p1', no: 1, type: 'single', stem: '①处填（ ）', options: [{ key: 'A', text: '25℃' }, { key: 'C', text: '20℃' }], answer: 'C', points: 4 },
+            { id: 'cq2_p2', no: 2, type: 'short', stem: '请使用linkboy完成制作', options: [], answer: '', analysis: '得分点：接线4分', points: 24, manualOnly: true, offlineWork: true }
+          ]
+        }
+      ]
+    }
+  });
+  t('复合大题保存：父题总分自动汇总为 28，整卷满分 38', compoundPaper.status === 200 && compoundPaper.data.paper.fullScore === 38);
+  const cPin = (await api(BASE, '/api/teacher/publish', { method: 'POST', token: T1, json: { paperId: compoundPaper.data.paper.id } })).data.session.pin;
+  const cStuExam = await api(BASE, '/api/student/exam?pin=' + cPin + '&studentId=01');
+  t('复合大题学生取卷：返回 parts 结构与 offlineWork 标记，递归无 answer/analysis 泄露',
+    cStuExam.status === 200 && cStuExam.data.exam.questions[1].parts.length === 2 &&
+    cStuExam.data.exam.questions[1].parts[1].offlineWork === true && !hasSecretKeys(cStuExam.data.exam));
+  const cSub = await api(BASE, '/api/student/submit', {
+    method: 'POST',
+    json: { pin: cPin, studentId: '01', answers: { cq1: 'A', cq2_p1: 'C', cq2_p2: '' }, elapsedSec: 12 }
+  });
+  t('复合大题学生提交成功', cSub.status === 200);
+  const cRes1 = (await api(BASE, '/api/teacher/results', { token: T1 })).data.results.find(x => x.id === cSub.data.id);
+  t('复合大题判分：客观子问自动得 10+4=14 分，Linkboy 子问待人工批改，满分 38',
+    cRes1 && cRes1.score === 14 && cRes1.fullScore === 38 && cRes1.scores.cq2_p1 === 4 && cRes1.scores.cq2_p2 === null && cRes1.needManual === true);
+  const cAi = await api(BASE, '/api/teacher/ai-grade', { method: 'POST', token: T1, json: { id: cSub.data.id } });
+  t('AI 批改自动跳过 offlineWork 实操子问（留给教师手工打分）',
+    cAi.status === 200 && cAi.data.result.graded === 0 && cAi.data.submission.scores.cq2_p2 === null);
+  const cGrade = await api(BASE, '/api/teacher/grade', { method: 'POST', token: T1, json: { id: cSub.data.id, scores: { cq2_p2: 20 } } });
+  t('教师给实操子问手工打 20 分后总分更新为 34/38 且 needManual=false',
+    cGrade.status === 200 && cGrade.data.result.score === 34 && cGrade.data.result.needManual === false);
+  await api(BASE, '/api/teacher/stop-pin', { method: 'POST', token: T1 });
+  await api(BASE, '/api/teacher/delete-submission', { method: 'POST', token: T1, json: { id: cSub.data.id } });
 
   /* ---------- v3：年度升级（幂等） ---------- */
   console.log('== v3：年度升级 ==');
