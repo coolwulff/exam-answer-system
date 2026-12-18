@@ -636,12 +636,13 @@ function classRosterView(teacher, classFilter, sessionFilter) {
   if (!cls || cls === '__all__' || cls === UNASSIGNED_CLASS) return [];
   if (!(teacher.classes || []).includes(cls)) return [];
 
-  const sessionId = sessionFilter && sessionFilter !== '__all__' ? sessionFilter : (bucketForAbsence(teacher.id).activePin || {}).sessionId;
+  const explicitSession = sessionFilter && sessionFilter !== '__all__' ? String(sessionFilter).trim() : '';
+  const activeSession = (bucketForAbsence(teacher.id).activePin || {}).sessionId || '';
+  const sessionId = explicitSession || activeSession;
   const submitted = new Set();
   for (const s of store.submissions) {
     if ((s.className || UNASSIGNED_CLASS) !== cls || !canAccess(s, teacher)) continue;
-    if (!sessionId) continue;
-    if (s.sessionId !== sessionId) continue;
+    if (sessionId && s.sessionId !== sessionId) continue;
     submitted.add(submissionKey(s.className, s.name, s.studentId));
   }
   return roster.students

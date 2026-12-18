@@ -79,9 +79,11 @@
 
   function renderSessionFilter() {
     const sel = $('session-filter');
-    const sessions = [...new Map(state.results.filter((r) => r.sessionId)
-      .map((r) => [r.sessionId, { id: r.sessionId, label: (r.paperName || r.examTitle || '未命名') + '（PIN ' + (r.pin || '—') + '）' }]))
-      .values()];
+    const sessions = (state.allSessions && state.allSessions.length)
+      ? state.allSessions
+      : [...new Map(state.results.filter((r) => r.sessionId)
+        .map((r) => [r.sessionId, { id: r.sessionId, label: (r.paperName || r.examTitle || '未命名') + '（PIN ' + (r.pin || '—') + '）' }]))
+        .values()];
     sel.innerHTML = '<option value="__all__">全部场次</option>' +
       sessions.map((s) => '<option value="' + App.esc(s.id) + '">' + App.esc(s.label) + '</option>').join('');
     sel.value = sessions.some((s) => s.id === state.sessionFilter) ? state.sessionFilter : '__all__';
@@ -118,11 +120,12 @@
 
   $('class-filter').addEventListener('change', (e) => {
     state.classFilter = e.target.value;
+    state.sessionFilter = '__all__';
     loadResults();
   });
   $('session-filter').addEventListener('change', (e) => {
     state.sessionFilter = e.target.value;
-    renderResults();
+    loadResults();
   });
 
   /* ---------------- 启动 ---------------- */
@@ -534,9 +537,15 @@
   /* ---------------- 成绩 ---------------- */
   async function loadResults() {
     try {
-      const d = await App.api('/api/teacher/results?class=' + encodeURIComponent(state.classFilter));
+      const d = await App.api('/api/teacher/results?class=' + encodeURIComponent(state.classFilter) +
+        '&session=' + encodeURIComponent(state.sessionFilter));
       state.results = d.results || [];
       state.rosterStudents = d.rosterStudents || [];
+      if (state.sessionFilter === '__all__') {
+        state.allSessions = [...new Map(state.results.filter((r) => r.sessionId)
+          .map((r) => [r.sessionId, { id: r.sessionId, label: (r.paperName || r.examTitle || '未命名') + '（PIN ' + (r.pin || '—') + '）' }]))
+          .values()];
+      }
       renderClassFilter();
       renderSessionFilter();
       renderResults();
@@ -554,8 +563,8 @@
     const rows = [...submittedRows, ...absentRows];
     $('stat-count').textContent = submittedRows.length;
     $('stat-time').textContent = submittedRows.length
-      ? (state.classFilter === '__all__' ? '' : '班级名单 ' + rows.length + ' 人 · 未参加 ' + absentRows.length + ' 人 · ') + '最近提交：' + App.fmtTime(submittedRows[0].submittedAt)
-      : (state.classFilter === '__all__' ? '暂无提交记录' : '班级名单 ' + rows.length + ' 人 · 未参加 ' + absentRows.length + ' 人');
+      ? (state.classFilter === '__all__' ? '' : '未参加 ' + absentRows.length + ' 人 · ') + '最近提交：' + App.fmtTime(submittedRows[0].submittedAt)
+      : (state.classFilter === '__all__' ? '暂无提交记录' : '未参加 ' + absentRows.length + ' 人');
     const scored = rows.filter((r) => r.score !== null && r.score !== undefined);
     $('stat-avg').textContent = scored.length ? (scored.reduce((a, b) => a + b.score, 0) / scored.length).toFixed(1) : '—';
     $('stat-max').textContent = scored.length ? Math.max(...scored.map((r) => r.score)) : '—';
@@ -742,18 +751,22 @@
 
   /* ---------------- CSV ---------------- */
   $('export-btn').addEventListener('click', () => {
-    const rows = state.results.filter((r) =>
+    const submittedRows = state.results.filter((r) =>
       state.sessionFilter === '__all__' || r.sessionId === state.sessionFilter);
+    const absentRows = state.classFilter === '__all__' ? [] : (state.rosterStudents || []);
+    const rows = [...submittedRows, ...absentRows];
     if (!rows.length) return App.toast('还没有可导出的成绩');
     const allQ = new Map();
-    rows.forEach((r) => questionsOf(r).forEach((q) => allQ.set(q.id, q)));
+    submittedRows.forEach((r) => questionsOf(r).forEach((q) => allQ.set(q.id, q)));
     const head = ['班级', '学号', '姓名', '座位', '状态', '场次', 'PIN', '考试标题', '提交时间', '用时(秒)', '总分', '满分'];
     allQ.forEach((q) => head.push(q.displayLabel + '(' + q.points + '分)'));
     const cell = (v) => '"' + String(v === undefined || v === null ? '' : v).replace(/"/g, '""') + '"';
     const lines = [head.map(cell).join(',')];
     rows.forEach((r) => {
-      const row = [r.className || '未分班', r.studentId, r.name, r.seat, r.absent ? '未参加' : '已参加', r.paperName || '', r.pin || '', r.examTitle || '', App.fmtTime(r.submittedAt), r.elapsedSec, r.score, r.fullScore];
-      allQ.forEach((q) => row.push(r.answers && r.answers[q.id] !== undefined ? r.answers[q.id] : ''));
+      const row = r.absent
+        ? [r.className || '未分班', r.studentId, r.name, '', '未参加', '', '', '', '', '', '', '']
+        : [r.className || '未分班', r.studentId, r.name, r.seat, '已参加', r.paperName || '', r.pin || '', r.examTitle || '', App.fmtTime(r.submittedAt), r.elapsedSec, r.score, r.fullScore];
+      allQ.forEach((q) => row.push(!r.absent && r.answers && r.answers[q.id] !== undefined ? r.answers[q.id] : ''));
       lines.push(row.map(cell).join(','));
     });
     const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });

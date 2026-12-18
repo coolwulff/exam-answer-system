@@ -832,10 +832,15 @@ async function main() {
     r.data.rosterStudents.length === 2 && r.data.rosterStudents.some(s => s.name === '李小红' && s.absent) &&
     r.data.rosterStudents.some(s => s.name === '王小刚' && s.absent),
     JSON.stringify({ results: r.data.results.map(x => x.name), roster: r.data.rosterStudents }));
+  await api(BASE, '/api/teacher/stop-pin', { method: 'POST', token: T1 });
+  const ended = await api(BASE, '/api/teacher/results?class=' + encodeURIComponent(absenceClass), { token: T1 });
+  const visible = ended.data.results.concat(ended.data.rosterStudents);
+  t('考后按班级查看仍保留已交学生且补齐未参加学生', ended.status === 200 && visible.length >= 3 && visible.filter(x => x.absent).length === 2 &&
+    visible.some(s => s.name === '张小明' && !s.absent), JSON.stringify({results: ended.data.results.map(x=>x.name), absent: ended.data.rosterStudents.map(x=>x.name)}));
+  await api(BASE, '/api/teacher/publish', { method: 'POST', token: T1, json: { paperId: absencePaper.data.paper.id } });
   r = await api(BASE, '/api/teacher/results?class=' + encodeURIComponent('__all__'), { token: T1 });
   t('全部班级不生成未参加名单', r.status === 200 && !r.data.rosterStudents.length);
   await api(BASE, '/api/teacher/classes', { method: 'POST', token: T1, json: { classes: ['测试一班', '测试二班'] } });
-  await api(BASE, '/api/teacher/stop-pin', { method: 'POST', token: T1 });
 
   /* ---------- 原卷分值：不配分、不均分、不调用 AI 配分 ---------- */
   const originalStore = fs.readFileSync(path.join(APP, 'data', 'store.json'), 'utf8');
